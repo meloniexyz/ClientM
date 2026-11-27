@@ -234,10 +234,12 @@ function passwordKey(password, salt) {
   return crypto.scryptSync(String(password).normalize('NFC'), salt, 32, SCRYPT);
 }
 
-ipcMain.handle('export-accounts', async (e, password) => {
+ipcMain.handle('export-accounts', async (e, password, uuids) => {
   if (typeof password !== 'string' || password.length < 6) throw new Error('Use a password of at least 6 characters.');
-  const d = readAccounts();
-  if (!d.list.length) throw new Error('There are no accounts to export.');
+  // Only the accounts ticked in the export dialog go into the file.
+  const wanted = new Set(Array.isArray(uuids) ? uuids.map(String) : []);
+  const chosen = readAccounts().list.filter((a) => wanted.has(a.uuid));
+  if (!chosen.length) throw new Error('Tick at least one account to export.');
   const { canceled, filePath } = await dialog.showSaveDialog(win, {
     title: 'Export accounts',
     defaultPath: path.join(app.getPath('documents'), 'clientm-accounts.' + ACCOUNT_FILE_EXT),
@@ -248,7 +250,7 @@ ipcMain.handle('export-accounts', async (e, password) => {
   const iv = crypto.randomBytes(12);
   const cipher = crypto.createCipheriv('aes-256-gcm', passwordKey(password, salt), iv);
   const plain = JSON.stringify({
-    list: d.list.map((a) => ({ name: a.name, uuid: a.uuid, refreshToken: a.refreshToken })),
+    list: chosen.map((a) => ({ name: a.name, uuid: a.uuid, refreshToken: a.refreshToken })),
   });
   const data = Buffer.concat([cipher.update(plain, 'utf8'), cipher.final()]);
   fs.writeFileSync(
@@ -263,7 +265,7 @@ ipcMain.handle('export-accounts', async (e, password) => {
       data: data.toString('base64'),
     }),
   );
-  return { saved: true, count: d.list.length };
+  return { saved: true, count: chosen.length };
 });
 
 let pendingImport = null;

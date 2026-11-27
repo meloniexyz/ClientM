@@ -7,7 +7,7 @@ contextBridge.exposeInMainWorld('launcher', {
   cancelLogin: () => ipcRenderer.invoke('login-cancel'),
   switchAccount: (uuid) => ipcRenderer.invoke('switch-account', uuid),
   removeAccount: (uuid) => ipcRenderer.invoke('remove-account', uuid),
-  exportAccounts: (password) => ipcRenderer.invoke('export-accounts', password),
+  exportAccounts: (password, uuids) => ipcRenderer.invoke('export-accounts', password, uuids),
   pickImport: () => ipcRenderer.invoke('import-accounts-pick'),
   importAccounts: (password) => ipcRenderer.invoke('import-accounts', password),
   play: (opts) => ipcRenderer.invoke('play', opts),

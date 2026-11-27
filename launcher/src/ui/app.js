@@ -96,9 +96,25 @@ function openPassword(mode, fileName) {
   const exporting = mode === 'export';
   $('pwTitle').textContent = exporting ? 'Export accounts' : 'Import accounts';
   $('pwText').textContent = exporting
-    ? "The file holds your accounts' sign-ins: anyone with the file and this password can play on them. Pick a password (6+ characters) and keep the file private."
+    ? "Tick the accounts to export. The file holds their sign-ins: anyone with the file and this password can play on them. Pick a password (6+ characters) and keep the file private."
     : 'Enter the password ' + (fileName ? 'of ' + fileName : 'the file was exported with') + '.';
   $('pw2').style.display = exporting ? '' : 'none';
+  // Export: tick the accounts to put in the file (the one in use is ticked to start).
+  const list = $('pwAccounts');
+  list.textContent = '';
+  if (exporting) {
+    for (const a of st.accounts || []) {
+      const row = el('label');
+      const box = el('input');
+      box.type = 'checkbox';
+      box.value = a.uuid;
+      box.checked = !!a.active;
+      const img = el('img');
+      img.src = a.face || NO_FACE;
+      row.append(box, img, el('span', '', a.name));
+      list.append(row);
+    }
+  }
   $('pw1').value = '';
   $('pw2').value = '';
   $('pwErr').textContent = '';
@@ -141,7 +157,9 @@ $('pwOk').onclick = async () => {
     if (pwMode === 'export') {
       if (pw.length < 6) return ($('pwErr').textContent = 'Use at least 6 characters.');
       if (pw !== $('pw2').value) return ($('pwErr').textContent = 'The passwords are not the same.');
-      const r = await api.exportAccounts(pw);
+      const uuids = [...$('pwAccounts').querySelectorAll('input:checked')].map((b) => b.value);
+      if (!uuids.length) return ($('pwErr').textContent = 'Tick at least one account to export.');
+      const r = await api.exportAccounts(pw, uuids);
       closePassword();
       if (r.saved) status('Exported ' + r.count + (r.count === 1 ? ' account.' : ' accounts.'));
     } else {
