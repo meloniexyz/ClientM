@@ -17,6 +17,7 @@ import com.clientm.compat.PerformancePreset;
 import com.clientm.module.Category;
 import com.clientm.module.HudModule;
 import com.clientm.module.Module;
+import com.clientm.module.impl.KangetsuLyricsModule;
 import com.clientm.setting.ActionSetting;
 import com.clientm.setting.BoolSetting;
 import com.clientm.setting.ChoiceSetting;
@@ -88,6 +89,8 @@ public class ClientScreen extends GuiScreen {
     private HudModule dragging;
     private int dragOffX, dragOffY;
     private IntSetting sliding;
+    /** The Kangetsu Lyrics slider being dragged, if any. */
+    private com.kangetsulyrics.setting.NumberSetting lyricSliding;
 
     // Geometry, recomputed in initGui
     private int sx, sy, sw, sh, mx, mw, gridY, gridH, cols, tileW, bodyY, bodyH;
@@ -267,6 +270,8 @@ public class ClientScreen extends GuiScreen {
     }
 
     private int rowCount() {
+        if (selected instanceof KangetsuLyricsModule) return KangetsuLyricsModule.layout()
+            .size();
         return extraRows() + selected.settings.size();
     }
 
@@ -460,14 +465,23 @@ public class ClientScreen extends GuiScreen {
         int extra = extraRows();
         int rows = rowCount();
         int lw = mw;
+        List<Object> lyrics = selected instanceof KangetsuLyricsModule ? KangetsuLyricsModule.layout() : null;
         if (rows == 0) text("No options", mx + 6, bodyY + 5, TEXT_3);
         for (int i = 0; i < rows; i++) {
             int y = bodyY + i * ROW - listScroll;
             if (y < bodyY || y + ROW > bodyY + bodyH) continue;
+            if (lyrics != null && lyrics.get(i) instanceof String) {
+                drawLyricHeading((String) lyrics.get(i), y);
+                continue;
+            }
             boolean hover = in(mouseX, mouseY, mx, y, lw, ROW - 1);
             if (hover) round(mx, y, lw, ROW - 1, 2, HOVER);
             else if ((i & 1) == 1) round(mx, y, lw, ROW - 1, 2, ROW_BG);
 
+            if (lyrics != null) {
+                drawLyricRow(lyrics.get(i), y, mouseX, hover);
+                continue;
+            }
             if (i < extra) {
                 text("Show background", mx + 6, y + 5, TEXT);
                 toggle(right - 24, y + 4, ((HudModule) selected).background);
@@ -529,6 +543,127 @@ public class ClientScreen extends GuiScreen {
         int thumb = Math.max(10, h * h / content);
         int ty = y + Math.min(h - thumb, (h - thumb) * scroll / Math.max(1, content - h));
         round(x, ty, 2, thumb, 1, PURPLE);
+    }
+
+    // ---------------------------------------------------------------- Kangetsu Lyrics rows
+
+    /** Swatch size and spacing for the lyrics colour pickers. */
+    private static final int SWATCH = 9, SWATCH_GAP = 2;
+
+    private void drawLyricHeading(String title, int y) {
+        if (title.isEmpty()) return;
+        bold.draw(title, mx + 6, y + 6, PURPLE);
+        Gui.drawRect(mx + 10 + f.width(title) + 6, y + 10, mx + mw - 6, y + 11, SPLIT);
+    }
+
+    private void drawLyricRow(Object o, int y, int mouseX, boolean hover) {
+        int right = mx + mw;
+        int lw = mw;
+        if (o instanceof com.kangetsulyrics.setting.BoolSetting) {
+            com.kangetsulyrics.setting.BoolSetting b = (com.kangetsulyrics.setting.BoolSetting) o;
+            text(f.trim(b.name, lw - 40), mx + 6, y + 5, TEXT);
+            toggle(right - 24, y + 4, b.on());
+        } else if (o instanceof com.kangetsulyrics.setting.ModeSetting) {
+            com.kangetsulyrics.setting.ModeSetting c = (com.kangetsulyrics.setting.ModeSetting) o;
+            int w = Math.max(SLIDER_W, f.width(c.current()) + 22);
+            text(f.trim(c.name, lw - w - 20), mx + 6, y + 5, TEXT);
+            int x = right - 6 - w;
+            round(x, y + 2, w, 12, 2, SWITCH_OFF);
+            text("<", x + 5, y + 4, TEXT_2);
+            text(">", x + w - 5 - f.width(">"), y + 4, TEXT_2);
+            centred(c.current(), x, y + 2, w, 12, TEXT);
+        } else if (o instanceof com.kangetsulyrics.setting.NumberSetting) {
+            com.kangetsulyrics.setting.NumberSetting n = (com.kangetsulyrics.setting.NumberSetting) o;
+            String v = n.display();
+            int x = right - 6 - SLIDER_W;
+            text(f.trim(n.name, lw - SLIDER_W - f.width(v) - 24), mx + 6, y + 5, TEXT);
+            text(v, x - 6 - f.width(v), y + 5, TEXT_2);
+            Gui.drawRect(x, y + 7, x + SLIDER_W, y + 9, SWITCH_OFF);
+            int lo = Math.round(n.fraction() * SLIDER_W);
+            if (n instanceof com.kangetsulyrics.setting.RangeSetting) {
+                int hi = Math.round(((com.kangetsulyrics.setting.RangeSetting) n).hiFraction() * SLIDER_W);
+                Gui.drawRect(x + lo, y + 7, x + hi, y + 9, ACCENT);
+                round(x + lo - 2, y + 4, 5, 8, 1, 0xFFFFFFFF);
+                round(x + hi - 2, y + 4, 5, 8, 1, 0xFFFFFFFF);
+            } else {
+                Gui.drawRect(x, y + 7, x + lo, y + 9, ACCENT);
+                round(x + lo - 2, y + 4, 5, 8, 1, 0xFFFFFFFF);
+            }
+        } else if (o instanceof com.kangetsulyrics.setting.ColorSetting) {
+            com.kangetsulyrics.setting.ColorSetting c = (com.kangetsulyrics.setting.ColorSetting) o;
+            int[] presets = com.kangetsulyrics.setting.ColorSetting.PRESETS;
+            int x0 = right - 6 - (presets.length * (SWATCH + SWATCH_GAP) - SWATCH_GAP);
+            text(f.trim(c.name, x0 - mx - 14), mx + 6, y + 5, TEXT);
+            for (int k = 0; k < presets.length; k++) {
+                int sx0 = x0 + k * (SWATCH + SWATCH_GAP);
+                if (presets[k] == c.argb()) round(sx0 - 1, y + 3, SWATCH + 2, SWATCH + 2, 2, 0xFFFFFFFF);
+                round(sx0, y + 4, SWATCH, SWATCH, 2, presets[k] | 0xFF000000);
+            }
+        } else if (o instanceof com.kangetsulyrics.setting.ActionSetting) {
+            com.kangetsulyrics.setting.ActionSetting a = (com.kangetsulyrics.setting.ActionSetting) o;
+            String label = a.label.get();
+            if (a.name.equals("Status")) {
+                // the status line is read-only: what is playing and how the lyrics are doing
+                text("Status", mx + 6, y + 5, TEXT);
+                String v = f.trim(label, lw - 60);
+                text(v, right - 6 - f.width(v), y + 5, TEXT_2);
+                return;
+            }
+            int bw = f.width(label) + 12;
+            text(f.trim(a.name, lw - bw - 16), mx + 6, y + 5, TEXT);
+            round(right - 6 - bw, y + 2, bw, 12, 2, hover && mouseX >= right - 6 - bw ? ACCENT : SWITCH_OFF);
+            centred(label, right - 6 - bw, y + 2, bw, 12, TEXT);
+        }
+    }
+
+    private void clickLyricRow(Object o, int mouseX) {
+        int right = mx + mw;
+        if (o instanceof com.kangetsulyrics.setting.BoolSetting) {
+            ((com.kangetsulyrics.setting.BoolSetting) o).toggle();
+        } else if (o instanceof com.kangetsulyrics.setting.ModeSetting) {
+            com.kangetsulyrics.setting.ModeSetting c = (com.kangetsulyrics.setting.ModeSetting) o;
+            int w = Math.max(SLIDER_W, f.width(c.current()) + 22);
+            // left half of the selector goes back, anywhere else on the row goes forward
+            c.cycle(mouseX >= right - 6 - w && mouseX < right - 6 - w / 2 ? -1 : 1);
+        } else if (o instanceof com.kangetsulyrics.setting.NumberSetting) {
+            if (mouseX < right - 10 - SLIDER_W) return;
+            com.kangetsulyrics.setting.NumberSetting n = (com.kangetsulyrics.setting.NumberSetting) o;
+            if (n instanceof com.kangetsulyrics.setting.RangeSetting)
+                ((com.kangetsulyrics.setting.RangeSetting) n).pickHandle(lyricFraction(mouseX));
+            lyricSliding = n;
+            slideLyric(n, mouseX);
+            return;
+        } else if (o instanceof com.kangetsulyrics.setting.ColorSetting) {
+            int[] presets = com.kangetsulyrics.setting.ColorSetting.PRESETS;
+            int x0 = right - 6 - (presets.length * (SWATCH + SWATCH_GAP) - SWATCH_GAP);
+            int k = (mouseX - x0) / (SWATCH + SWATCH_GAP);
+            if (mouseX < x0 || k < 0 || k >= presets.length) return;
+            ((com.kangetsulyrics.setting.ColorSetting) o).set(presets[k]);
+        } else if (o instanceof com.kangetsulyrics.setting.ActionSetting) {
+            com.kangetsulyrics.setting.ActionSetting a = (com.kangetsulyrics.setting.ActionSetting) o;
+            if (a.name.equals("Status")) return;
+            if (mouseX >= right - 18 - f.width(a.label.get())) a.action.run();
+        } else {
+            return;
+        }
+        lyricsChanged();
+    }
+
+    private float lyricFraction(int mouseX) {
+        int x = mx + mw - 6 - SLIDER_W;
+        return Math.max(0f, Math.min(1f, (mouseX - x) / (float) SLIDER_W));
+    }
+
+    private void slideLyric(com.kangetsulyrics.setting.NumberSetting n, int mouseX) {
+        n.setFraction(lyricFraction(mouseX));
+    }
+
+    /** Same as the mod's own menu after a change: presets notice, and the file is saved. */
+    private static void lyricsChanged() {
+        com.kangetsulyrics.LyricsSettings s = com.kangetsulyrics.KangetsuLyrics.SETTINGS;
+        if (s == null) return;
+        s.tickPreset();
+        s.save();
     }
 
     // ---------------------------------------------------------------- input
@@ -624,6 +759,11 @@ public class ClientScreen extends GuiScreen {
         int i = (mouseY - bodyY + listScroll) / ROW;
         int y = bodyY + i * ROW - listScroll;
         if (mouseY < bodyY || i >= rowCount() || y < bodyY || y + ROW > bodyY + bodyH) return;
+        if (selected instanceof KangetsuLyricsModule) {
+            clickLyricRow(KangetsuLyricsModule.layout()
+                .get(i), mouseX);
+            return;
+        }
         int extra = extraRows();
         if (i < extra) {
             HudModule h = (HudModule) selected;
@@ -673,7 +813,9 @@ public class ClientScreen extends GuiScreen {
 
     @Override
     protected void mouseClickMove(int mouseX, int mouseY, int button, long timeSinceClick) {
-        if (sliding != null) {
+        if (lyricSliding != null) {
+            slideLyric(lyricSliding, mouseX);
+        } else if (sliding != null) {
             slide(sliding, mouseX);
         } else if (dragging != null && button == 0) {
             int x = Math.max(0, Math.min(mouseX - dragOffX, width - hudW(dragging)));
@@ -688,6 +830,10 @@ public class ClientScreen extends GuiScreen {
     protected void mouseMovedOrUp(int mouseX, int mouseY, int which) {
         if (which != 0) return;
         dragging = null;
+        if (lyricSliding != null) {
+            lyricSliding = null;
+            lyricsChanged();
+        }
         if (sliding != null) {
             // Apply once on release, so dragging a slider does not reload chunks on every pixel.
             sliding = null;

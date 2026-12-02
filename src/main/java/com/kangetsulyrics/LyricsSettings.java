@@ -75,6 +75,21 @@ public class LyricsSettings {
    public final BoolSetting debug;
    public final ColorSetting color;
    public final ColorSetting color2;
+   public final BoolSetting skyOn;
+   public final ModeSetting skyMode;
+   public final BoolSetting skyOnlyPlaying;
+   public final NumberSetting skyStrength;
+   public final ModeSetting skyQuality;
+   public final BoolSetting skyDims;
+   public final NumberSetting skySpeed;
+   public final ModeSetting skyColors;
+   public final ColorSetting skyColor1;
+   public final ColorSetting skyColor2;
+   public final ColorSetting skyColor3;
+   public final NumberSetting skyHue;
+   public final NumberSetting skyVibrance;
+   public final NumberSetting skyContrast;
+   public final NumberSetting skyBrightness;
    public static final int SCATTER = 0;
    public static final int AHEAD = 1;
    public static final int FOLLOW = 2;
@@ -213,6 +228,22 @@ public class LyricsSettings {
       this.readable = this.add(new BoolSetting("Auto readability", true));
       this.albumRain = this.add(new BoolSetting("Album colour rain", true));
       this.shaderMode = this.add(new ModeSetting("Shader support", 0, "Auto", "Always", "Off"));
+      // the sky animation: Negusify's flowing blurred cover (or your own colours) as the sky
+      this.skyOn = this.add(new BoolSetting("Sky animation", true));
+      this.skyMode = this.add(new ModeSetting("Sky view", 0, "Free", "Fixed"));
+      this.skyOnlyPlaying = this.add(new BoolSetting("Sky only while playing", true));
+      this.skyStrength = this.add(new NumberSetting("Sky strength", 100.0, 0.0, 100.0, 5.0, "%"));
+      this.skyQuality = this.add(new ModeSetting("Sky quality", 1, "Low", "Normal", "High"));
+      this.skyDims = this.add(new BoolSetting("Sky dims at night", true));
+      this.skySpeed = this.add(new NumberSetting("Sky speed", 100.0, 0.0, 400.0, 10.0, "%"));
+      this.skyColors = this.add(new ModeSetting("Sky colours", 0, "Cover art", "Custom"));
+      this.skyColor1 = this.add(new ColorSetting("Sky colour 1", -9444394));
+      this.skyColor2 = this.add(new ColorSetting("Sky colour 2", -3561729));
+      this.skyColor3 = this.add(new ColorSetting("Sky colour 3", -7359233));
+      this.skyHue = this.add(new NumberSetting("Sky hue", 0.0, -180.0, 180.0, 5.0, "°"));
+      this.skyVibrance = this.add(new NumberSetting("Sky digital vibrance", 100.0, 0.0, 200.0, 5.0, "%"));
+      this.skyContrast = this.add(new NumberSetting("Sky contrast", 100.0, 0.0, 200.0, 5.0, "%"));
+      this.skyBrightness = this.add(new NumberSetting("Sky brightness", 100.0, 0.0, 200.0, 5.0, "%"));
       this.topBar = this.add(new BoolSetting("Karaoke bar", true));
       this.cinematic = this.add(new BoolSetting("Cinematic bars", true));
       this.nextLine = this.add(new BoolSetting("Show next line", true));
@@ -264,7 +295,7 @@ public class LyricsSettings {
 
       // rebuild the open settings screen so every button and slider shows its new value
       net.minecraft.client.Minecraft var3 = net.minecraft.client.Minecraft.getMinecraft();
-      if (var3.currentScreen != null) {
+      if (var3.currentScreen instanceof com.kangetsulyrics.gui.LyricsScreen || var3.currentScreen instanceof com.kangetsulyrics.gui.GlassLyricsScreen) {
          var3.currentScreen.setWorldAndResolution(var3, var3.currentScreen.width, var3.currentScreen.height);
       }
    }

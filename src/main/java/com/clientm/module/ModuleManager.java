@@ -110,6 +110,7 @@ public class ModuleManager {
         register(new com.clientm.module.impl.CrosshairModule());
         register(new com.clientm.module.impl.ChatModule());
         register(new com.clientm.module.impl.MotionBlurModule());
+        register(new com.clientm.module.impl.KangetsuLyricsModule());
         load();
         ClientRegistry.registerKeyBinding(menuKey);
         FMLCommonHandler.instance()

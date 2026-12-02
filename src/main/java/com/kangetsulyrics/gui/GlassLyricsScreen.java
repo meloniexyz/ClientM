@@ -165,7 +165,7 @@ public class GlassLyricsScreen extends GuiScreen {
       } else if (var1 instanceof NumberSetting) {
          NumberSetting var17 = (NumberSetting)var1;
          float var20 = 100.0F;
-         float var13 = var10 - var20 - 40.0F;
+         float var13 = var10 - var20 - valueRoom(var17);
          float var14 = var17.fraction();
          Draw.roundF(var13, var3 + 11.0F - 1.5F, var20, 3.0F, 1.5F, Draw.alpha(822083583, var7));
          if (var17 instanceof RangeSetting) {
@@ -235,7 +235,7 @@ public class GlassLyricsScreen extends GuiScreen {
             } else if (var11 instanceof NumberSetting) {
                this.dragging = (NumberSetting)var11;
                if (this.dragging instanceof RangeSetting) {
-                  ((RangeSetting)this.dragging).pickHandle((var4 - (var14 - 100.0F - 40.0F)) / 100.0F);
+                  ((RangeSetting)this.dragging).pickHandle((var4 - (var14 - 100.0F - valueRoom(this.dragging))) / 100.0F);
                }
 
                this.setSlider(this.dragging, var4, var14);
@@ -260,9 +260,14 @@ public class GlassLyricsScreen extends GuiScreen {
       }
    }
 
+   /** Room right of a slider for its value; a range shows two numbers, so it needs more. */
+   private static float valueRoom(NumberSetting var0) {
+      return var0 instanceof RangeSetting ? Math.max(40.0F, Draw.width(var0.display()) + 8.0F) : 40.0F;
+   }
+
    private void setSlider(NumberSetting var1, double var2, float var4) {
       float var5 = 100.0F;
-      float var6 = var4 - var5 - 40.0F;
+      float var6 = var4 - var5 - valueRoom(var1);
       var1.setFraction((var2 - var6) / var5);
    }
 

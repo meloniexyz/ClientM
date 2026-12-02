@@ -35,6 +35,11 @@ public final class LyricsService {
    private volatile LyricsService.Source source = LyricsService.Source.AUTO;
    private volatile int albumColor;
    private volatile String artKey = "";
+   /** the cover just downloaded, for the sky animation to pick up on the render thread */
+   private volatile BufferedImage pendingArt;
+   private volatile String pendingArtKey = "";
+   /** set when a new song has no cover, so the sky stops showing the last song's */
+   private volatile boolean pendingNoArt;
    private volatile NowPlaying demoNow;
    private volatile Lyrics demoLyrics;
    private static final String DEMO_LRC = "[00:01.20]Late night, the city's glowing\n[00:04.60]Neon running through my veins\n[00:08.00]We don't stop, we keep on going\n[00:11.40]Dancing in the pouring rain\n[00:14.80]Turn it UP!\n[00:16.60]Feel the bass drop\n[00:18.40]Every heartbeat on the beat\n[00:21.80]Lights out, never stopping\n[00:25.20]This is where we come alive\n[00:28.80]\n[00:32.20]One more time!\n[00:34.60]\n";
@@ -53,6 +58,24 @@ public final class LyricsService {
       }
 
       return this.now;
+   }
+
+   /** The cover downloaded since the last call, or null. */
+   public BufferedImage takePendingArt() {
+      BufferedImage var1 = this.pendingArt;
+      this.pendingArt = null;
+      return var1;
+   }
+
+   public String pendingArtKey() {
+      return this.pendingArtKey;
+   }
+
+   /** True once after a song turned out to have no cover. */
+   public boolean takeNoArt() {
+      boolean var1 = this.pendingNoArt;
+      this.pendingNoArt = false;
+      return var1;
    }
 
    public int albumColor() {
@@ -241,6 +264,11 @@ public final class LyricsService {
          try {
             String var5 = var2 != null && (var2.startsWith("https://") || var2.startsWith("http://127.0.0.1:")) ? var2 : itunesArt(var1);
             if (var5 == null || !var3.equals(this.artKey)) {
+               if (var5 == null && var3.equals(this.artKey)) {
+                  this.pendingArt = null;
+                  this.pendingNoArt = true;
+               }
+
                return;
             }
 
@@ -248,6 +276,10 @@ public final class LyricsService {
             BufferedImage var7 = ImageIO.read(new ByteArrayInputStream(var6));
             if (var7 != null) {
                var4 = mainColor(var7);
+               if (var3.equals(this.artKey)) {
+                  this.pendingArtKey = var3;
+                  this.pendingArt = var7;
+               }
             }
          } catch (Throwable var8) {
             KangetsuLyrics.LOG.debug("Album colour failed", var8);

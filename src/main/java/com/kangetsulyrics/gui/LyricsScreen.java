@@ -109,11 +109,30 @@ public class LyricsScreen extends GuiScreen {
          case SPOTIFY:
             var2 = Arrays.asList(this.action("Client ID"), this.action("Login"), var1.source);
             break;
+         case SKY:
+            var2 = Arrays.asList(
+               var1.skyOn,
+               var1.skyMode,
+               var1.skyOnlyPlaying,
+               var1.skyStrength,
+               var1.skySpeed,
+               var1.skyQuality,
+               var1.skyDims,
+               var1.skyColors,
+               var1.skyColor1,
+               var1.skyColor2,
+               var1.skyColor3,
+               var1.skyHue,
+               var1.skyVibrance,
+               var1.skyContrast,
+               var1.skyBrightness
+            );
+            break;
          default:
             var2 = Arrays.asList(var1.preset, var1.source, var1.plainLyrics, var1.debug, this.action("Copy debug"));
       }
 
-      int var3 = (var2.size() + 1) / 2 + (this.page == LyricsScreen.Page.MAIN ? 3 : 0);
+      int var3 = (var2.size() + 1) / 2 + (this.page == LyricsScreen.Page.MAIN ? 4 : 0);
       boolean var4 = this.page == LyricsScreen.Page.MAIN || this.page == LyricsScreen.Page.SPOTIFY;
       this.top = Math.max(var4 ? 46 : 32, Math.min(this.height / 6 + (var4 ? 10 : 0), this.height - 40 - var3 * 24 - 24));
       int var5 = this.width / 2 - 150 - 5;
@@ -150,6 +169,7 @@ public class LyricsScreen extends GuiScreen {
          this.buttonList.add(this.sub(LyricsScreen.Page.PLACEMENT, "Placement...", var6, var13));
          this.buttonList.add(this.sub(LyricsScreen.Page.EFFECTS, "Colours and effects...", var5, var13 + 24));
          this.buttonList.add(this.sub(LyricsScreen.Page.SPOTIFY, "Spotify...", var6, var13 + 24));
+         this.buttonList.add(this.sub(LyricsScreen.Page.SKY, "Sky animation...", var5, var13 + 48));
       }
 
       this.buttonList.add(new LyricsScreen.Btn(this.nextId++, this.width / 2 - 155, this.height - 27, 100, 20, "Style: Glass", () -> {
@@ -349,7 +369,8 @@ public class LyricsScreen extends GuiScreen {
       ANIMATION("Animation"),
       PLACEMENT("Placement"),
       EFFECTS("Colours and effects"),
-      SPOTIFY("Spotify");
+      SPOTIFY("Spotify"),
+      SKY("Sky animation");
 
       final String title;
 

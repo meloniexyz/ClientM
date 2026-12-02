@@ -8,6 +8,7 @@
   "mixins": [],
   "client": [
     "MixinItemStack",
+    "MixinRenderGlobal_LyricsSky",
     "MixinRenderPlayer",
     "MixinRenderBiped",
     "MixinItemRenderer_GlintColor",

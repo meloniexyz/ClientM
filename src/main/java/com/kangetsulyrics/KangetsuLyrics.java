@@ -64,8 +64,7 @@ public class KangetsuLyrics {
    public void init(FMLInitializationEvent var1) {
       SETTINGS = new LyricsSettings();
       SETTINGS.load();
-      OPEN_KEY = new KeyBinding("key.kangetsulyrics.open", 37, "key.category.kangetsulyrics.main");
-      ClientRegistry.registerKeyBinding(OPEN_KEY);
+      // no key of its own: the settings live in ClientM's Right Shift menu (Visual → Kangetsu Lyrics)
       MinecraftForge.EVENT_BUS.register(this);
       cpw.mods.fml.common.FMLCommonHandler.instance().bus().register(this);
       if (SETTINGS.isEnabled()) {
@@ -89,11 +88,6 @@ public class KangetsuLyrics {
       if (var1.phase == Phase.END) {
          Minecraft var2 = Minecraft.getMinecraft();
 
-         while (OPEN_KEY.isPressed()) {
-            if (var2.currentScreen == null) {
-               var2.displayGuiScreen(settingsScreen(null));
-            }
-         }
 
          SETTINGS.tickPreset();
          if (SETTINGS.isEnabled()) {
