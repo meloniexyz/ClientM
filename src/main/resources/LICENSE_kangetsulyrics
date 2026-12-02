@@ -1,0 +1,34 @@
+Copyright (c) 2026 Kangetsu. All Rights Reserved.
+
+観月 Lyrics ("the Mod") and all of its source code, assets and files are the
+property of Kangetsu.
+
+You MAY:
+  - Download the Mod from its official pages and use it in your own game.
+  - Include the Mod in modpacks, as long as the pack downloads it from its
+    official Modrinth page and does not bundle or reupload the file.
+  - Show the Mod in videos, streams and screenshots.
+
+You may NOT, without written permission from Kangetsu:
+  - Reupload, redistribute, mirror or sell the Mod or any part of it.
+  - Copy, modify, decompile for reuse, or publish code or assets from the Mod
+    in other projects.
+  - Claim the Mod or any part of it as your own work.
+
+The Mod is provided "as is", without warranty of any kind. Kangetsu is not
+liable for any damage or loss arising from its use.
+
+The Mod is not affiliated with, endorsed by, or connected to Spotify AB,
+Mojang Studios or Microsoft.
+
+Third-party material:
+  The included fonts are licensed separately under the SIL Open Font License 1.1,
+  and that license, not this one, applies to the font files:
+  - Hanken Grotesk (smooth.ttf, smooth_bold.ttf),
+    see assets/kangetsulyrics/font/OFL-HankenGrotesk.txt
+  - Inter, Cyrillic subset (smooth_cyrillic.ttf, smooth_cyrillic_bold.ttf),
+    see assets/kangetsulyrics/font/OFL-Inter.txt
+  - Lora Italic, instanced and renamed "Kangetsu Elegant" (elegant.ttf),
+    see assets/kangetsulyrics/font/OFL-Lora.txt
+  - Poppins Bold Italic (impact.ttf),
+    see assets/kangetsulyrics/font/OFL-Poppins.txt
