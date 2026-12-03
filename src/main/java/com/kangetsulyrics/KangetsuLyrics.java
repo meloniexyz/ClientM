@@ -89,8 +89,9 @@ public class KangetsuLyrics {
          Minecraft var2 = Minecraft.getMinecraft();
 
 
-         SETTINGS.tickPreset();
+         // switched off, the mod does no work at all: the menus check presets themselves when something changes
          if (SETTINGS.isEnabled()) {
+            SETTINGS.tickPreset();
             SETTINGS.onTick(var2);
             LyricsRenderer.tick(var2);
          }
@@ -101,7 +102,14 @@ public class KangetsuLyrics {
 
    @SubscribeEvent
    public void onRenderWorld(RenderWorldLastEvent var1) {
-      LyricsRenderer.render(var1.partialTicks);
+      if (SETTINGS == null || !SETTINGS.isEnabled()) {
+         return;
+      }
+
+      // with "Lyrics display: On the sky" the lyrics are drawn as Negusify's lyrics view on the sky instead
+      if (!com.kangetsulyrics.render.SkyRenderer.lyricsOnSky(SETTINGS)) {
+         LyricsRenderer.render(var1.partialTicks);
+      }
    }
 
    /** the first HUD failure is logged as a warning so it shows up without debug logging */
@@ -109,7 +117,7 @@ public class KangetsuLyrics {
 
    @SubscribeEvent
    public void onOverlay(Pre var1) {
-      if (var1.type == ElementType.ALL) {
+      if (var1.type == ElementType.ALL && SETTINGS != null && SETTINGS.isEnabled()) {
 
          int var2 = var1.resolution.getScaledWidth();
          int var3 = var1.resolution.getScaledHeight();

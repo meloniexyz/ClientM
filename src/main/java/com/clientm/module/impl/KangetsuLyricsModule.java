@@ -83,9 +83,9 @@ public class KangetsuLyricsModule extends Module {
         add(rows, s.colorMode, s.color, s.color2, s.glow, s.chroma, s.sparkles, s.impact, s.beatZoom, s.readable,
             s.albumRain, s.topBar, s.cinematic, s.shaderMode);
         rows.add("Sky animation");
-        add(rows, s.skyOn, s.skyMode, s.skyOnlyPlaying, s.skyStrength, s.skySpeed, s.skyQuality, s.skyDims,
+        add(rows, s.skyLyrics, s.skyLyricsSize, s.skyLyricsDistance, s.skyLyricsHeight, s.skyLyricsShadow, s.skyLyricsFont, s.skyOn, s.skyMode, s.skyOnlyPlaying, s.skyStrength, s.skySpeed, s.skyQuality, s.skyDims,
             s.skyColors, s.skyColor1, s.skyColor2, s.skyColor3, s.skyHue, s.skyVibrance, s.skyContrast,
-            s.skyBrightness);
+            s.skyBrightness, s.skyBlacks);
         rows.add("Spotify");
         add(rows, action(s, "Client ID"), action(s, "Login"));
         rows.add("");

@@ -111,6 +111,12 @@ public class LyricsScreen extends GuiScreen {
             break;
          case SKY:
             var2 = Arrays.asList(
+               var1.skyLyrics,
+               var1.skyLyricsSize,
+               var1.skyLyricsDistance,
+               var1.skyLyricsHeight,
+               var1.skyLyricsShadow,
+               var1.skyLyricsFont,
                var1.skyOn,
                var1.skyMode,
                var1.skyOnlyPlaying,
@@ -125,7 +131,8 @@ public class LyricsScreen extends GuiScreen {
                var1.skyHue,
                var1.skyVibrance,
                var1.skyContrast,
-               var1.skyBrightness
+               var1.skyBrightness,
+               var1.skyBlacks
             );
             break;
          default:

@@ -135,6 +135,7 @@ public final class BackdropTexture {
         grade.vibrance = s.skyVibrance.f() / 100f;
         grade.contrast = s.skyContrast.f() / 100f;
         grade.brightness = s.skyBrightness.f() / 100f;
+        grade.blacks = s.skyBlacks.f() / 100f;
         working = true;
         Thread worker = new Thread(() -> {
             try {

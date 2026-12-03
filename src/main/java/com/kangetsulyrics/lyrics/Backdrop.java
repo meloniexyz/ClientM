@@ -40,6 +40,8 @@ public final class Backdrop {
         public float contrast = 1f;
         /** 1 = untouched */
         public float brightness = 1f;
+        /** how much black there is: 1 = untouched, below 1 lifts the dark parts (keeping their colour), above deepens */
+        public float blacks = 1f;
     }
 
     private static final Grade PLAIN = new Grade();
@@ -313,6 +315,21 @@ public final class Backdrop {
                     r = l2 + (r - l2) * k2;
                     g = l2 + (g - l2) * k2;
                     b = l2 + (b - l2) * k2;
+                }
+
+                if (grade.blacks != 1f) {
+                    // a curve on the brightness that mostly moves the darks: 0 lifts them (gamma 0.5), 2 deepens
+                    // them (gamma 2); the colour is scaled, not mixed with grey, so lifted darks keep their hue
+                    float l = clamp01(r * 0.299f + g * 0.587f + b * 0.114f);
+                    if (l > 1e-4f) {
+                        float gamma = (float) Math.pow(2.0, grade.blacks - 1f);
+                        float curved = (float) Math.pow(l, gamma);
+                        float target = l + (curved - l) * (1f - l);
+                        float k3 = target / l;
+                        r *= k3;
+                        g *= k3;
+                        b *= k3;
+                    }
                 }
 
                 if (grade.contrast != 1f) {

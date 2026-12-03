@@ -31,6 +31,8 @@ public final class Fonts {
    public static final int IMPACT = 3;
    public static final int PIXEL = 4;
    public static final int PIXEL_BOLD = 5;
+   /** Montserrat SemiBold, the face of Negusify's lyrics view (made from its variable font at weight 600) */
+   public static final int MONTSERRAT = 6;
    private static final int OVERSAMPLE = 5;
    private static final int PAGE = 1024;
    private static final FontRenderContext FRC = new FontRenderContext(null, true, true);
@@ -151,8 +153,11 @@ public final class Fonts {
             Fonts.Face var3 = face("smooth_cyrillic_bold", 9.3F, 0.5F);
             Fonts.Face var4 = face("elegant", 11.0F, 0.0F);
             Fonts.Face var5 = face("impact", 10.0F, 0.0F);
+            Fonts.Face var8 = face("montserrat_semibold", 10.0F, 0.5F);
+            // slots 4 and 5 are the pixel faces, which use Minecraft's own font
             Fonts.Ttf[] var6 = new Fonts.Ttf[]{
-               new Fonts.Ttf(var0, var1), new Fonts.Ttf(var2, var3), new Fonts.Ttf(var4, var0, var1), new Fonts.Ttf(var5, var2, var3)
+               new Fonts.Ttf(var0, var1), new Fonts.Ttf(var2, var3), new Fonts.Ttf(var4, var0, var1), new Fonts.Ttf(var5, var2, var3), null, null,
+               new Fonts.Ttf(var8, var3, var2)
             };
             ttf = var6;
          } catch (Throwable var7) {
