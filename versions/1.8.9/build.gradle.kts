@@ -14,7 +14,26 @@ plugins {
 }
 
 group = "com.clientm"
-version = "0.1.0-1.8.9"
+// Same release number as the launcher (launcher/package.json), so both versions' mods carry the release they ship in.
+val releaseVersion: String = Regex("\"version\"\\s*:\\s*\"([^\"]+)\"")
+    .find(file("../../launcher/package.json").readText())!!.groupValues[1]
+version = "$releaseVersion-1.8.9"
+
+/** com.clientm.Tags (the 1.7.10 build generates it from the git tag): here from the release number. */
+val generateTags = tasks.register("generateTags") {
+    val out = layout.buildDirectory.dir("generated/tags").get().asFile
+    val v = version.toString()
+    inputs.property("version", v)
+    outputs.dir(out)
+    doLast {
+        val f = File(out, "com/clientm/Tags.java")
+        f.parentFile.mkdirs()
+        f.writeText(
+            "package com.clientm;\n\npublic final class Tags {\n\n    public static final String VERSION = \"$v\";\n\n" +
+                "    private Tags() {}\n}\n",
+        )
+    }
+}
 
 java {
     toolchain.languageVersion.set(JavaLanguageVersion.of(8))
@@ -181,6 +200,7 @@ val preprocessShared = tasks.register("preprocessShared") {
 sourceSets.main {
     java {
         srcDir(files(layout.buildDirectory.dir("preprocessed/java")).builtBy(preprocessShared))
+        srcDir(files(layout.buildDirectory.dir("generated/tags")).builtBy(generateTags))
     }
     resources {
         srcDir("$sharedRoot/resources")
