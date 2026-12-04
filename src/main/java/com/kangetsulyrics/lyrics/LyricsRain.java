@@ -14,6 +14,7 @@ import net.minecraft.entity.Entity;
 import net.minecraft.util.MathHelper;
 import net.minecraft.util.ResourceLocation;
 import com.kangetsulyrics.port.BlockPos.MutableBlockPos;
+import com.kangetsulyrics.port.Worlds;
 import net.minecraft.world.biome.BiomeGenBase;
 import net.minecraftforge.client.IRenderHandler;
 import org.lwjgl.opengl.GL11;
@@ -140,16 +141,16 @@ public final class LyricsRain {
                double var24 = RAIN_X[var23] * 0.5;
                double var26 = RAIN_Y[var23] * 0.5;
                var20.set(var22, 0, var21);
-               BiomeGenBase var28 = var4.getBiomeGenForCoords(var20.getX(), var20.getZ());
-               if (var28.canSpawnLightningBolt() || var28.getEnableSnow()) {
-                  int var29 = var4.getPrecipitationHeight(var20.getX(), var20.getZ());
+               BiomeGenBase var28 = Worlds.biome(var4, var20.getX(), var20.getZ());
+               if (Worlds.hasWeather(var28)) {
+                  int var29 = Worlds.precipitationHeight(var4, var20.getX(), var20.getZ());
                   int var30 = Math.max(var6 - var17, var29);
                   int var31 = Math.max(var6 + var17, var29);
                   int var32 = Math.max(var29, var16);
                   if (var30 != var31) {
                      RANDOM.setSeed(var22 * var22 * 3121 + var22 * 45238971 ^ var21 * var21 * 418711 + var21 * 13761);
                      var20.set(var22, var30, var21);
-                     float var33 = var28.getFloatTemperature(var20.getX(), var20.getY(), var20.getZ());
+                     float var33 = Worlds.temperature(var28, var20.getX(), var20.getY(), var20.getZ());
                      if (var4.getWorldChunkManager().getTemperatureAtHeight(var33, var29) >= 0.15F) {
                         if (var18 != 0) {
                            if (var18 >= 0) {
@@ -169,7 +170,7 @@ public final class LyricsRain {
                         float var40 = MathHelper.sqrt_double(var36 * var36 + var38 * var38) / var17;
                         float var41 = ((1.0F - var40 * var40) * 0.5F + 0.5F) * var2;
                         var20.set(var22, var32, var21);
-                        int var42 = var4.getLightBrightnessForSkyBlocks(var20.getX(), var20.getY(), var20.getZ(), 0);
+                        int var42 = Worlds.combinedLight(var4, var20.getX(), var20.getY(), var20.getZ());
                         int var43 = var42 >> 16 & 65535;
                         int var44 = var42 & 65535;
                         int var45 = tint(var41);
@@ -216,7 +217,7 @@ public final class LyricsRain {
                         float var55 = MathHelper.sqrt_double(var53 * var53 + var54 * var54) / var17;
                         float var56 = ((1.0F - var55 * var55) * 0.3F + 0.5F) * var2;
                         var20.set(var22, var32, var21);
-                        int var57 = (var4.getLightBrightnessForSkyBlocks(var20.getX(), var20.getY(), var20.getZ(), 0) * 3 + 15728880) / 4;
+                        int var57 = (Worlds.combinedLight(var4, var20.getX(), var20.getY(), var20.getZ()) * 3 + 15728880) / 4;
                         int var58 = var57 >> 16 & 65535;
                         int var59 = var57 & 65535;
                         var9.pos(var22 - var24 + 0.5, var30, var21 - var26 + 0.5)

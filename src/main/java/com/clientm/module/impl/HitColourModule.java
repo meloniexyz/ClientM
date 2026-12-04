@@ -52,7 +52,30 @@ public class HitColourModule extends Module {
 
     @Override
     public String description() {
+        // #if MC189
+        // $$ return "Colour of the flash on hit mobs and players";
+        // #else
         return SET_COLOUR == null ? "Needs Angelica" : "Colour of the flash on hit mobs and players";
+        // #endif
+    }
+
+    /**
+     * 1.8.9: vanilla writes the hit flash as red, green, blue and strength (1, 0, 0, 0.3); the mixin passes each one
+     * here (channel 0 to 3) and draws whatever comes back.
+     */
+    public static float channel(int channel, float vanilla) {
+        HitColourModule m = instance;
+        if (m == null || !m.enabled) return vanilla;
+        switch (channel) {
+            case 0:
+                return m.red.value / 255f;
+            case 1:
+                return m.green.value / 255f;
+            case 2:
+                return m.blue.value / 255f;
+            default:
+                return m.strength.value / 100f;
+        }
     }
 
     /** Called by the mixin right before a model is drawn; replaces Angelica's red if a hit flash is active. */

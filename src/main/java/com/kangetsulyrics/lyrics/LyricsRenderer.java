@@ -29,6 +29,7 @@ import net.minecraft.entity.player.EntityPlayer;
 import net.minecraft.util.AxisAlignedBB;
 import com.kangetsulyrics.port.BlockPos;
 import com.kangetsulyrics.port.Compat;
+import com.kangetsulyrics.port.Worlds;
 import net.minecraft.util.MovingObjectPosition;
 import net.minecraft.util.Vec3;
 import net.minecraft.util.MovingObjectPosition.MovingObjectType;
@@ -256,7 +257,7 @@ public final class LyricsRenderer {
       Lyrics var5 = chunk(LyricsService.INSTANCE.lyrics(), var1.maxWords.i());
       RenderManager var6 = RenderManager.instance;
       origin = new V3(var6.viewerPosX, var6.viewerPosY, var6.viewerPosZ);
-      V3 var7 = origin.add(V3.of(Vec3.createVectorHelper(ActiveRenderInfo.objectX, ActiveRenderInfo.objectY, ActiveRenderInfo.objectZ)));
+      V3 var7 = origin.add(V3.of(Worlds.cameraOffset()));
       fontIdx = var1.lyricFont.get();
       frameDt = var3;
       environment(var0, var7, var4);
@@ -572,8 +573,7 @@ public final class LyricsRenderer {
    }
 
    private static double boxTop(WorldClient var0, BlockPos var1) {
-      AxisAlignedBB var3 = var0.getBlock(var1.getX(), var1.getY(), var1.getZ()).getCollisionBoundingBoxFromPool(var0, var1.getX(), var1.getY(), var1.getZ());
-      return var3 == null ? Double.NaN : var3.maxY;
+      return Worlds.boxTop(var0, var1.getX(), var1.getY(), var1.getZ());
    }
 
    private static double groundY(WorldClient var0, double var1, double var3, double var5) {
@@ -744,7 +744,7 @@ public final class LyricsRenderer {
 
          LyricsDebug.raining = var3.isRaining();
          BlockPos var13 = new BlockPos(var1.x, var1.y, var1.z);
-         outdoors = var3.getSavedLightValue(EnumSkyBlock.Sky, var13.getX(), var13.getY(), var13.getZ()) >= 12 || var3.canBlockSeeTheSky(var13.getX(), var13.getY(), var13.getZ());
+         outdoors = Worlds.skyLight(var3, var13.getX(), var13.getY(), var13.getZ()) >= 12 || Worlds.canSeeSky(var3, var13.getX(), var13.getY(), var13.getZ());
          float var14 = 1.0F - var3.skylightSubtracted / 11.0F;
          brightScene = (outdoors ? 1.0F : 0.35F) * var14;
       }

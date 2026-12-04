@@ -22,7 +22,11 @@ public class SpotifySetupScreen extends GuiScreen {
       int var2 = (this.width - var1) / 2;
       int var3 = this.height / 2 + 10;
       String var4 = this.box == null ? "" : this.box.getText();
+      //#if MC189
+      //$$ this.box = new GuiTextField(0, this.fontRendererObj, var2, var3, var1, 20);
+      //#else
       this.box = new GuiTextField(this.fontRendererObj, var2, var3, var1, 20);
+      //#endif
       this.box.setMaxStringLength(64);
       this.box.setText(var4);
       this.box.setFocused(true);

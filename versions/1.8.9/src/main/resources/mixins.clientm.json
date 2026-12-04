@@ -1,0 +1,37 @@
+{
+  "required": true,
+  "minVersion": "0.7.11",
+  "package": "com.clientm.mixins",
+  "refmap": "mixins.clientm.refmap.json",
+  "compatibilityLevel": "JAVA_8",
+  "injectors": {
+    "defaultRequire": 1
+  },
+  "mixins": [],
+  "client": [
+    "AccessorRepositoryEntry",
+    "MixinBlockRendererDispatcher_HideFoliage",
+    "MixinEntityCrit2FX_NoClip",
+    "MixinEntityRenderer",
+    "MixinEntity_LightCache",
+    "MixinGuiNewChat_Chat",
+    "MixinGuiScreenResourcePacks_Folders",
+    "MixinGui_TexturedRect",
+    "MixinItemStack_Glint",
+    "MixinLayerArmorBase_GlintColor",
+    "MixinMinecraft_Session",
+    "MixinNetHandlerPlayClient_ServerInfo",
+    "MixinPlayerControllerMP_HitMarker",
+    "MixinRenderGlobal",
+    "MixinRenderItem_GlintColor",
+    "MixinRender_Nametag",
+    "MixinRendererLivingEntity_HitColour",
+    "MixinResourcePackRepository_Folders",
+    "MixinSplashFontRenderer_Theme",
+    "MixinSplashProgressThread_Theme",
+    "MixinSplashProgress_Theme",
+    "MixinTextureAtlasSprite_ClearGlass",
+    "MixinWorld_ParticleCollision"
+  ],
+  "server": []
+}

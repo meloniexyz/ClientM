@@ -760,8 +760,10 @@ public class ClientScreen extends GuiScreen {
         int y = bodyY + i * ROW - listScroll;
         if (mouseY < bodyY || i >= rowCount() || y < bodyY || y + ROW > bodyY + bodyH) return;
         if (selected instanceof KangetsuLyricsModule) {
-            clickLyricRow(KangetsuLyricsModule.layout()
-                .get(i), mouseX);
+            clickLyricRow(
+                KangetsuLyricsModule.layout()
+                    .get(i),
+                mouseX);
             return;
         }
         int extra = extraRows();

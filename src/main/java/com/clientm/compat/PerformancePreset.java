@@ -68,20 +68,29 @@ public enum PerformancePreset {
         Minecraft mc = Minecraft.getMinecraft();
         GameSettings gs = mc.gameSettings;
 
+        // #if MC189
+        // $$ boolean texturesChanged = gs.mipmapLevels != mipmaps;
+        // #else
         boolean texturesChanged = gs.mipmapLevels != mipmaps || gs.anisotropicFiltering != 1;
+        // #endif
         boolean rendererChanged = gs.fancyGraphics != fancyGraphics || gs.ambientOcclusion != ambientOcclusion
             || gs.renderDistanceChunks != renderDistance;
 
         gs.fancyGraphics = fancyGraphics; // fast = plain leaves, no entity shadows
         gs.ambientOcclusion = ambientOcclusion;
-        gs.clouds = clouds;
         gs.particleSetting = particles;
         gs.renderDistanceChunks = renderDistance;
         gs.mipmapLevels = mipmaps;
-        gs.anisotropicFiltering = 1; // Angelica's texture filter mode handles this instead
         gs.enableVsync = false;
-        gs.limitFramerate = 260; // 260 is "unlimited" in 1.7.10
+        gs.limitFramerate = 260; // 260 is "unlimited" in 1.7.10 and 1.8.9
+        // #if MC189
+        // $$ gs.clouds = clouds ? 2 : 0; // 0 off, 1 fast, 2 fancy
+        // $$ gs.useVbo = true; // vertex buffers: faster chunk drawing on any card from the last decade
+        // #else
+        gs.clouds = clouds;
+        gs.anisotropicFiltering = 1; // Angelica's texture filter mode handles this instead
         gs.advancedOpengl = false;
+        // #endif
         gs.snooperEnabled = false;
         if (this == POTATO) gs.viewBobbing = false;
         gs.saveOptions();

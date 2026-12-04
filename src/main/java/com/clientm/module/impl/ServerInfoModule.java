@@ -1,7 +1,6 @@
 package com.clientm.module.impl;
 
 import net.minecraft.client.gui.FontRenderer;
-import net.minecraft.client.gui.GuiPlayerInfo;
 import net.minecraft.client.network.NetHandlerPlayClient;
 
 import com.clientm.module.HudModule;
@@ -67,12 +66,17 @@ public class ServerInfoModule extends HudModule {
     private int ping() {
         NetHandlerPlayClient net = mc.getNetHandler();
         if (net == null || mc.thePlayer == null) return -1;
+        // #if MC189
+        // $$ net.minecraft.client.network.NetworkPlayerInfo info = net.getPlayerInfo(mc.thePlayer.getUniqueID());
+        // $$ return info == null ? -1 : info.getResponseTime();
+        // #else
         String me = mc.thePlayer.getCommandSenderName();
         for (Object o : net.playerInfoList) {
-            GuiPlayerInfo info = (GuiPlayerInfo) o;
+            net.minecraft.client.gui.GuiPlayerInfo info = (net.minecraft.client.gui.GuiPlayerInfo) o;
             if (info.name.equals(me)) return info.responseTime;
         }
         return -1;
+        // #endif
     }
 
     @Override

@@ -1,18 +1,46 @@
-# ClientM for 1.8.9 (proof of concept)
+# ClientM for 1.8.9
 
-Forge 1.8.9 (11.15.1.2318) build of ClientM, using Essential's Loom fork with MCP `stable_22` mappings. 1.8.9 Forge
-runs on Java 8 with LWJGL 2; Gradle fetches a Java 8 toolchain itself.
+Forge 1.8.9 (11.15.1.2318) build of ClientM and 観月 Lyrics, using Essential's Loom fork with MCP `stable_22` mappings.
+1.8.9 Forge runs on Java 8 with LWJGL 2; Gradle fetches a Java 8 toolchain itself. The jar carries Mixin 0.7.11 and
+starts it through its tweaker (Forge 1.8.9 has no Mixin of its own).
 
-The module and setting classes (`Module`, `HudModule`, `Category`, `setting/*`) are compiled from the 1.7.10
-project's `src/main/java`, so both versions share one copy (see the `keep` list in `build.gradle.kts`). This folder
-holds only what differs: the `@Mod` class, the module manager (Forge 1.8 event packages, `GlStateManager`) and the
-ported modules.
+## How the two versions share code
 
-Ported so far: FPS, CPS, Coordinates, Keystrokes, Toggle Sprint. Not yet: the Right Shift menu and HUD editor,
-mixins, and the rest of the modules.
+Everything in the 1.7.10 project's `src/main` is compiled here too. This folder only holds:
+
+- files that replace a shared one (same path under `src/main` wins), and the paths listed in `notShared` in
+  `build.gradle.kts` (1.7-only code: its mixins, Angelica/lwjgl3ify/MCPatcher modules, the screenshot tour);
+- `com/clientm/mixins`: the 1.8.9 mixins;
+- `com/clientm/compat` and `com/kangetsulyrics/port`: small 1.8.9 stand-ins the shared code calls (`LegacyTessellator`
+  for the 1.7 Tessellator API, `GlSync` for OpenGL state, `Worlds` for world lookups by x/y/z).
+
+Before compiling, the shared sources go through a small preprocessor (`preprocessShared` in `build.gradle.kts`):
+
+- renames for things that only changed name (`cpw.mods.fml` to `net.minecraftforge.fml`, `fontRenderer` to
+  `fontRendererObj`, and so on);
+- version blocks, for the few places that really differ. 1.7.10 compiles the `else` part and sees the 1.8.9 lines as
+  comments:
+
+  ```java
+  //#if MC189
+  //$$ itemRender.renderItemAndEffectIntoGUI(stack, x, y);
+  //#else
+  itemRender.renderItemAndEffectIntoGUI(font, mc.getTextureManager(), stack, x, y);
+  //#endif
+  ```
+
+## Not on 1.8.9 (yet)
+
+- Vulkan renderer, HUD caching, lazy chunks, chunk loading, frame submit, custom skies, borderless fullscreen: these
+  drive Angelica, lwjgl3ify or MCPatcher, which are 1.7.10 only.
+- Hit Fix: 1.8 already handles packets every frame.
+- Nametag Cache: its baked name pictures come out blank on 1.8.9; left out until that is fixed. Vanilla nametags work.
+
+## Building and testing
 
 ```
-./gradlew build                        # jar in build/libs
+./gradlew build                        # jar in build/libs (the launcher's copy-mod script bundles it)
 ./gradlew runClient                    # dev client
-./gradlew runClient -Pclientm.smoke    # opens a test world, saves run/screenshots/clientm-smoke.png, quits
+./gradlew runClient -Pclientm.smoke    # title screen, a test world (HUD, glint, nametag, chat), third person, the
+                                       # ClientM menu: screenshots in run/screenshots, then it quits
 ```

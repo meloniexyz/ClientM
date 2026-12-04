@@ -68,8 +68,18 @@ public class HideFoliageModule extends Module {
         if (!active) return false;
         if (block instanceof BlockTallGrass || block instanceof BlockDeadBush) return true;
         if (block instanceof BlockDoublePlant) {
+            // #if MC189
+            // $$ net.minecraft.util.BlockPos pos = new net.minecraft.util.BlockPos(x, y, z);
+            // $$ net.minecraft.block.state.IBlockState state = world.getBlockState(pos);
+            // $$ int meta = block.getMetaFromState(state);
+            // $$ if ((meta & 8) != 0) { // top half: the type is on the bottom half
+            // $$ state = world.getBlockState(new net.minecraft.util.BlockPos(x, y - 1, z));
+            // $$ meta = state.getBlock().getMetaFromState(state);
+            // $$ }
+            // #else
             int meta = world.getBlockMetadata(x, y, z);
             if ((meta & 8) != 0) meta = world.getBlockMetadata(x, y - 1, z); // top half: the type is on the bottom half
+            // #endif
             int type = meta & 7;
             return type == 2 || type == 3 || hideFlowers; // 2 = double tall grass, 3 = large fern
         }

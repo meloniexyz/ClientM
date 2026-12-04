@@ -92,7 +92,7 @@ public class ClientMainMenu extends GuiScreen {
         int half = logo.width("ClientM") / 2;
         logo.draw("Client", width / 2 - half, top, TEXT);
         logo.draw("M", width / 2 - half + logo.width("Client"), top, 0xFF4D5E);
-        String tag = "Minecraft 1.7.10";
+        String tag = "Minecraft " + cpw.mods.fml.common.Loader.MC_VERSION;
         font.draw(tag, (width - font.width(tag)) / 2, top + 34, TEXT_3);
 
         int x = (width - BTN_W) / 2;

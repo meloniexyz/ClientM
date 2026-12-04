@@ -23,21 +23,16 @@ import com.clientm.ClientM;
 import com.clientm.compat.PerformancePreset;
 import com.clientm.gui.ClientScreen;
 import com.clientm.module.impl.ArmourStatusModule;
-import com.clientm.module.impl.BorderlessFullscreenModule;
 import com.clientm.module.impl.CentredInventoryModule;
-import com.clientm.module.impl.ChunkLoadingModule;
 import com.clientm.module.impl.ClearGlassModule;
 import com.clientm.module.impl.CoordinatesModule;
 import com.clientm.module.impl.CpsModule;
 import com.clientm.module.impl.FastParticlesModule;
 import com.clientm.module.impl.FpsModule;
-import com.clientm.module.impl.FrameSubmitModule;
 import com.clientm.module.impl.GlintModule;
 import com.clientm.module.impl.HideFoliageModule;
 import com.clientm.module.impl.HitColourModule;
-import com.clientm.module.impl.HudCachingModule;
 import com.clientm.module.impl.KeystrokesModule;
-import com.clientm.module.impl.LazyChunksModule;
 import com.clientm.module.impl.LightCacheModule;
 import com.clientm.module.impl.NametagCacheModule;
 import com.clientm.module.impl.NoFogModule;
@@ -89,21 +84,33 @@ public class ModuleManager {
         register(new GlintModule());
         register(new HitColourModule());
         register(new PerformanceModule());
-        register(new HudCachingModule());
-        register(new LazyChunksModule());
+        // #if MC189
+        // $$ register(new NoFogModule());
+        // $$ register(new HideFoliageModule());
+        // $$ register(new TexturedBackgroundsModule());
+        // $$ register(new ClearGlassModule());
+        // $$ register(new CentredInventoryModule());
+        // $$ // Nametag Cache is left out: its baked name images come out blank on 1.8.9 (to be fixed).
+        // $$ register(new LightCacheModule());
+        // $$ register(new FastParticlesModule());
+        // #else
+        // Angelica, lwjgl3ify and 1.7-only modules; 1.8.9 leaves these out.
+        register(new com.clientm.module.impl.HudCachingModule());
+        register(new com.clientm.module.impl.LazyChunksModule());
         register(new NoFogModule());
         register(new HideFoliageModule());
-        register(new ChunkLoadingModule());
+        register(new com.clientm.module.impl.ChunkLoadingModule());
         register(new TexturedBackgroundsModule());
         register(new ClearGlassModule());
         register(new CentredInventoryModule());
-        register(new FrameSubmitModule());
+        register(new com.clientm.module.impl.FrameSubmitModule());
         register(new NametagCacheModule());
         register(new LightCacheModule());
         register(new FastParticlesModule());
-        register(new BorderlessFullscreenModule());
+        register(new com.clientm.module.impl.BorderlessFullscreenModule());
         register(new com.clientm.module.impl.HitFixModule());
         register(new com.clientm.module.impl.CustomSkiesModule());
+        // #endif
         register(new com.clientm.module.impl.ServerInfoModule());
         register(new com.clientm.module.impl.HitMarkerModule());
         register(new com.clientm.module.impl.ZoomModule());
@@ -158,7 +165,10 @@ public class ModuleManager {
     public void onRenderTick(TickEvent.RenderTickEvent event) {
         if (event.phase != TickEvent.Phase.START) return;
         com.clientm.render.NametagCache.frameStart();
+        // #if MC189
+        // #else
         com.clientm.module.impl.HitFixModule.frame();
+        // #endif
     }
 
     private int shaderCheck;
@@ -253,7 +263,10 @@ public class ModuleManager {
     @SubscribeEvent
     public void onClientTick(TickEvent.ClientTickEvent event) {
         if (event.phase != TickEvent.Phase.END) return;
+        // #if MC189
+        // #else
         com.clientm.render.ChunkSafetyNet.tick();
+        // #endif
         boolean vsync = Minecraft.getMinecraft().gameSettings.enableVsync;
         if (appliedVsync == null || appliedVsync != vsync) {
             appliedVsync = vsync;
@@ -277,8 +290,11 @@ public class ModuleManager {
             for (Module m : all) if (m.enabled) m.onSettingsChanged();
         }
         for (Module m : all) if (m.enabled || editing) m.onTick();
-        BorderlessFullscreenModule.sync();
+        // #if MC189
+        // #else
+        com.clientm.module.impl.BorderlessFullscreenModule.sync();
         com.clientm.module.impl.CustomSkiesModule.sync();
+        // #endif
     }
 
     /** The crosshair is drawn every frame (outside the HUD cache): the custom crosshair and the hit marker go here. */

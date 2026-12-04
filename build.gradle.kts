@@ -2,6 +2,14 @@ plugins {
     id("com.gtnewhorizons.gtnhconvention")
 }
 
+// The 観月 Lyrics sources (com.kangetsulyrics) came in as they were and have never been through the formatter. They
+// are left out of it, so a small fix there does not turn into reformatting whole files.
+plugins.withId("com.diffplug.spotless") {
+    extensions.configure<com.diffplug.gradle.spotless.SpotlessExtension> {
+        java { targetExclude("src/main/java/com/kangetsulyrics/**") }
+    }
+}
+
 // The setup that measured best (2026-11-15, see ScreenshotTour's benchmark mode): Java 21 + LWJGL3 on OpenGL with a
 // fixed 3 GB heap and these G1 flags. Same average FPS as Java 8, clearly higher 1% lows. `runClient21` is therefore
 // the standard launch and gets these by default; plain `runClient` (Java 8, LWJGL2) is left untouched.

@@ -14,7 +14,12 @@ import cpw.mods.fml.relauncher.Side;
     modid = ClientM.MODID,
     version = Tags.VERSION,
     name = "ClientM",
+    // #if MC189
+    // $$ acceptedMinecraftVersions = "[1.8.9]",
+    // $$ clientSideOnly = true,
+    // #else
     acceptedMinecraftVersions = "[1.7.10]",
+    // #endif
     acceptableRemoteVersions = "*")
 public class ClientM {
 
@@ -34,11 +39,16 @@ public class ClientM {
         if (event.getSide() != Side.CLIENT) return;
         modules.init();
         net.minecraftforge.common.MinecraftForge.EVENT_BUS.register(new com.clientm.gui.ClientMainMenu.Hook());
+        // #if MC189
+        // $$ if (com.clientm.debug.SmokeTest.requested())
+        // $$ net.minecraftforge.common.MinecraftForge.EVENT_BUS.register(new com.clientm.debug.SmokeTest());
+        // #else
         if (com.clientm.debug.ScreenshotTour.requested()) {
             cpw.mods.fml.common.FMLCommonHandler.instance()
                 .bus()
                 .register(new com.clientm.debug.ScreenshotTour());
         }
+        // #endif
         LOG.info(
             "ClientM {} loaded with {} modules",
             Tags.VERSION,

@@ -91,6 +91,7 @@ public class ClearGlassModule extends Module {
      */
     private static boolean wanted(String name, boolean stainedToo) {
         if (name.startsWith("minecraft:")) name = name.substring(10);
+        if (name.startsWith("blocks/")) name = name.substring(7); // 1.8 keeps block textures in a blocks folder
         if (name.contains("pane")) return false;
         boolean connected = name.contains("ctm/") && name.contains("glass");
         boolean coloured = name.startsWith("glass_")

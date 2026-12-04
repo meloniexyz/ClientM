@@ -46,9 +46,21 @@ public class PackFolderEntry extends ResourcePackListEntry {
 
     @Override
     protected void func_148313_c() {
+        // #if MC189
+        // $$ mc.getTextureManager()
+        // #else
         field_148317_a.getTextureManager()
+            // #endif
             .bindTexture(back ? BACK : FOLDER);
     }
+
+    // #if MC189
+    // $$ /** Pack format: the current one, so no "made for another version" warning shows on folders. */
+    // $$ @Override
+    // $$ protected int func_183019_a() {
+    // $$ return 1;
+    // $$ }
+    // #endif
 
     /** No arrows: a folder cannot be selected as a pack. */
     @Override

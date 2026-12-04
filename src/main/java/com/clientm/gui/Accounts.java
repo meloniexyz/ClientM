@@ -165,6 +165,18 @@ public final class Accounts {
         SKINS.put(uuid, null);
         try {
             GameProfile profile = new GameProfile(com.mojang.util.UUIDTypeAdapter.fromString(uuid), name);
+            // #if MC189
+            // $$ Minecraft.getMinecraft()
+            // $$ .getSkinManager()
+            // $$ .loadProfileTextures(profile, new SkinManager.SkinAvailableCallback() {
+            // $$
+            // $$ @Override
+            // $$ public void skinAvailable(MinecraftProfileTexture.Type type, ResourceLocation location,
+            // $$ MinecraftProfileTexture texture) {
+            // $$ if (type == MinecraftProfileTexture.Type.SKIN) SKINS.put(uuid, location);
+            // $$ }
+            // $$ }, false);
+            // #else
             Minecraft.getMinecraft()
                 .func_152342_ad()
                 .func_152790_a(profile, new SkinManager.SkinAvailableCallback() {
@@ -174,6 +186,7 @@ public final class Accounts {
                         if (type == MinecraftProfileTexture.Type.SKIN) SKINS.put(uuid, location);
                     }
                 }, false);
+            // #endif
         } catch (Throwable t) {
             // stays the default head
         }

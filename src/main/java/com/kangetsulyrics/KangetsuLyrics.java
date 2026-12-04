@@ -35,8 +35,14 @@ import org.lwjgl.Sys;
 @Mod(
    modid = "kangetsulyrics",
    name = "Kangetsu Lyrics",
+   //#if MC189
+   //$$ version = "1.3.0+1.8.9",
+   //$$ acceptedMinecraftVersions = "[1.8.9]",
+   //$$ clientSideOnly = true,
+   //#else
    version = "1.3.0+1.7.10",
    acceptedMinecraftVersions = "[1.7.10]",
+   //#endif
    acceptableRemoteVersions = "*"
 )
 public class KangetsuLyrics {

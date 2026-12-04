@@ -71,21 +71,88 @@ public class KangetsuLyricsModule extends Module {
         List<Object> rows = new ArrayList<>();
         if (s == null) return rows;
         rows.add("Lyrics");
-        add(rows, action(s, "Status"), action(s, "Demo"), s.preset, s.source, s.plainLyrics, s.debug,
+        add(
+            rows,
+            action(s, "Status"),
+            action(s, "Demo"),
+            s.preset,
+            s.source,
+            s.plainLyrics,
+            s.debug,
             action(s, "Copy debug"));
         rows.add("Animation");
-        add(rows, s.style, s.intensity, s.lyricFont, s.maxWords, s.linger, s.size, s.offset, s.beatPulse,
-            s.titleCard, s.nextLine, s.smoothFont);
+        add(
+            rows,
+            s.style,
+            s.intensity,
+            s.lyricFont,
+            s.maxWords,
+            s.linger,
+            s.size,
+            s.offset,
+            s.beatPulse,
+            s.titleCard,
+            s.nextLine,
+            s.smoothFont);
         rows.add("Placement");
-        add(rows, s.follow, s.battle, s.distance, s.smartPlace, s.keepUp, s.moveWith, s.moveSpeed, s.faceYou,
-            s.floor, s.seeThrough, s.orbit, s.orbitSpeed, s.cloudStyle, s.cloudDrift, s.cloudTint);
+        add(
+            rows,
+            s.follow,
+            s.battle,
+            s.distance,
+            s.smartPlace,
+            s.keepUp,
+            s.moveWith,
+            s.moveSpeed,
+            s.faceYou,
+            s.floor,
+            s.seeThrough,
+            s.orbit,
+            s.orbitSpeed,
+            s.cloudStyle,
+            s.cloudDrift,
+            s.cloudTint);
         rows.add("Colours and effects");
-        add(rows, s.colorMode, s.color, s.color2, s.glow, s.chroma, s.sparkles, s.impact, s.beatZoom, s.readable,
-            s.albumRain, s.topBar, s.cinematic, s.shaderMode);
+        add(
+            rows,
+            s.colorMode,
+            s.color,
+            s.color2,
+            s.glow,
+            s.chroma,
+            s.sparkles,
+            s.impact,
+            s.beatZoom,
+            s.readable,
+            s.albumRain,
+            s.topBar,
+            s.cinematic,
+            s.shaderMode);
         rows.add("Sky animation");
-        add(rows, s.skyLyrics, s.skyLyricsSize, s.skyLyricsDistance, s.skyLyricsHeight, s.skyLyricsShadow, s.skyLyricsFont, s.skyOn, s.skyMode, s.skyOnlyPlaying, s.skyStrength, s.skySpeed, s.skyQuality, s.skyDims,
-            s.skyColors, s.skyColor1, s.skyColor2, s.skyColor3, s.skyHue, s.skyVibrance, s.skyContrast,
-            s.skyBrightness, s.skyBlacks);
+        add(
+            rows,
+            s.skyLyrics,
+            s.skyLyricsSize,
+            s.skyLyricsDistance,
+            s.skyLyricsHeight,
+            s.skyLyricsShadow,
+            s.skyLyricsFont,
+            s.skyOn,
+            s.skyMode,
+            s.skyOnlyPlaying,
+            s.skyStrength,
+            s.skySpeed,
+            s.skyQuality,
+            s.skyDims,
+            s.skyColors,
+            s.skyColor1,
+            s.skyColor2,
+            s.skyColor3,
+            s.skyHue,
+            s.skyVibrance,
+            s.skyContrast,
+            s.skyBrightness,
+            s.skyBlacks);
         rows.add("Spotify");
         add(rows, action(s, "Client ID"), action(s, "Login"));
         rows.add("");

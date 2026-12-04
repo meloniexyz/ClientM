@@ -17,7 +17,11 @@ public class ArmourStatusModule extends HudModule {
     private static final int SLOTS = 5;
     private static final int ROW = 17;
 
+    // #if MC189
+    // $$ private final RenderItem itemRender = mc.getRenderItem();
+    // #else
     private final RenderItem itemRender = new RenderItem();
+    // #endif
     private final ItemStack[] stacks = new ItemStack[SLOTS];
     private final String[] text = new String[SLOTS];
     private final int[] value = new int[SLOTS];
@@ -98,7 +102,11 @@ public class ArmourStatusModule extends HudModule {
         GL11.glEnable(GL12.GL_RESCALE_NORMAL);
         RenderHelper.enableGUIStandardItemLighting();
         for (int i = 0; i < count; i++) {
+            // #if MC189
+            // $$ itemRender.renderItemAndEffectIntoGUI(stacks[i], 0, i * ROW);
+            // #else
             itemRender.renderItemAndEffectIntoGUI(font, mc.getTextureManager(), stacks[i], 0, i * ROW);
+            // #endif
         }
         RenderHelper.disableStandardItemLighting();
         GL11.glDisable(GL12.GL_RESCALE_NORMAL);

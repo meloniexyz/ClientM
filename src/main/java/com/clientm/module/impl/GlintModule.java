@@ -61,15 +61,30 @@ public class GlintModule extends Module {
             hookLogged = true;
             ClientM.LOG.info("Glint colour hook is active");
         }
-        if (m == null || !m.enabled || !m.custom.value) {
-            GL11.glColor4f(r, g, b, a);
-            return;
+        if (m != null && m.enabled && m.custom.value) {
+            float factor = r * 2.0F * (m.strength.value / 100.0F);
+            r = m.red.value / 255.0F * factor;
+            g = m.green.value / 255.0F * factor;
+            b = m.blue.value / 255.0F * factor;
         }
-        float factor = r * 2.0F * (m.strength.value / 100.0F);
-        GL11.glColor4f(
-            m.red.value / 255.0F * factor,
-            m.green.value / 255.0F * factor,
-            m.blue.value / 255.0F * factor,
-            a);
+        // #if MC189
+        // $$ net.minecraft.client.renderer.GlStateManager.color(r, g, b, a);
+        // #else
+        GL11.glColor4f(r, g, b, a);
+        // #endif
+    }
+
+    /**
+     * 1.8 item glint: vanilla hands its colour over as one ARGB number (0xFF8040CC). The custom colour replaces it at
+     * the chosen strength.
+     */
+    public static int itemColour(int vanilla) {
+        GlintModule m = instance;
+        if (m == null || !m.enabled || !m.custom.value) return vanilla;
+        float f = m.strength.value / 100.0F;
+        int r = Math.min(255, Math.round(m.red.value * f));
+        int g = Math.min(255, Math.round(m.green.value * f));
+        int b = Math.min(255, Math.round(m.blue.value * f));
+        return vanilla & 0xFF000000 | r << 16 | g << 8 | b;
     }
 }
