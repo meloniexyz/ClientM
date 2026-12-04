@@ -27,9 +27,46 @@ public class SmokeTest {
         return Boolean.getBoolean("clientm.smoke");
     }
 
+    /** -Dclientm.bench=true: instead of the screenshots, measure FPS in a fixed scene (see bench()). */
+    private static final boolean BENCH = Boolean.getBoolean("clientm.bench");
+
     private int titleTicks;
     private boolean started;
     private int t;
+    private final java.util.List<Integer> fps = new java.util.ArrayList<>();
+
+    /**
+     * Benchmark: the same view of the same seed (render distance 8, noon, looking along the terrain) for 20 seconds
+     * after 10 seconds to let chunks load. Logs the average and the lowest FPS reading, one reading per second.
+     */
+    private void bench(Minecraft mc) {
+        mc.gameSettings.pauseOnLostFocus = false;
+        if (mc.currentScreen instanceof net.minecraft.client.gui.GuiIngameMenu) mc.displayGuiScreen(null);
+        t++;
+        mc.thePlayer.rotationYaw = mc.thePlayer.prevRotationYaw = 45f;
+        mc.thePlayer.rotationPitch = mc.thePlayer.prevRotationPitch = 0f;
+        if (t == 20) {
+            mc.gameSettings.renderDistanceChunks = 8;
+            mc.gameSettings.limitFramerate = 260; // unlimited
+            mc.gameSettings.enableVsync = false;
+            org.lwjgl.opengl.Display.setVSyncEnabled(false);
+            cmd("/time set 6000");
+            cmd("/gamerule doDaylightCycle false");
+            cmd("/weather clear 100000");
+        }
+        if (t > 200 && t <= 600 && t % 20 == 0) fps.add(Minecraft.getDebugFPS());
+        if (t == 601) {
+            long sum = 0;
+            int min = Integer.MAX_VALUE;
+            for (int f : fps) {
+                sum += f;
+                min = Math.min(min, f);
+            }
+            ClientM.LOG.info("Smoke test: BENCH avg={} min={} samples={} all={}", sum / fps.size(), min, fps.size(), fps);
+            shot("clientm-bench.png");
+            mc.shutdown();
+        }
+    }
 
     @SubscribeEvent
     public void onTick(TickEvent.ClientTickEvent event) {
@@ -39,12 +76,28 @@ public class SmokeTest {
             if (++titleTicks == 40) shot("clientm-smoke-title.png");
             if (titleTicks < 60) return;
             started = true;
+            ClientM.LOG.info(
+                "Smoke test: OpenGL {} on {} ({})",
+                org.lwjgl.opengl.GL11.glGetString(org.lwjgl.opengl.GL11.GL_VERSION),
+                org.lwjgl.opengl.GL11.glGetString(org.lwjgl.opengl.GL11.GL_RENDERER),
+                org.lwjgl.opengl.GL11.glGetString(org.lwjgl.opengl.GL11.GL_VENDOR));
+            if (BENCH) {
+                // Real terrain from a fixed seed, so every run draws the same world.
+                WorldSettings ws = new WorldSettings(1234L, WorldSettings.GameType.CREATIVE, true, false, WorldType.DEFAULT);
+                ws.enableCommands();
+                mc.launchIntegratedServer("clientm-bench", "clientm-bench", ws);
+                return;
+            }
             ClientM.LOG.info("Smoke test: opening a test world");
             WorldSettings ws = new WorldSettings(1L, WorldSettings.GameType.CREATIVE, false, false, WorldType.FLAT);
             ws.enableCommands();
             mc.launchIntegratedServer("clientm-smoke", "clientm-smoke", ws);
         }
         if (mc.thePlayer == null) return;
+        if (BENCH) {
+            bench(mc);
+            return;
+        }
         // Nobody is at the keyboard: losing focus must not pause the game or the pictures show the pause menu.
         mc.gameSettings.pauseOnLostFocus = false;
         if (mc.currentScreen instanceof net.minecraft.client.gui.GuiIngameMenu && t < 190) mc.displayGuiScreen(null);
