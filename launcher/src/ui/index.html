@@ -50,6 +50,9 @@
   .heap { display: flex; gap: 6px; margin-top: 14px; align-items: center; color: var(--text3); font-size: 12px; }
   .chip { background: var(--panel); border: 1px solid var(--line); color: var(--text2); border-radius: 99px; padding: 4px 13px; font-size: 12px; }
   .chip.on { background: var(--preset); border-color: var(--preset); color: var(--ink); font-weight: 700; }
+  .heap.versions { margin: 0 0 12px; }
+  .heap.versions span { display: flex; gap: 6px; }
+  .heap[hidden] { display: none; }
   .status { color: var(--text2); font-size: 13px; min-height: 20px; margin-bottom: 8px; }
   .status.err { color: var(--accent); }
   .bar { height: 4px; border-radius: 2px; background: var(--row); overflow: hidden; margin-bottom: 14px; }
@@ -82,7 +85,7 @@
 <body>
   <div class="side">
     <div class="logo">Client<em>M</em></div>
-    <div class="tag">Minecraft 1.7.10</div>
+    <div class="tag" id="mcTag">Minecraft 1.7.10</div>
     <div class="card">
       <small>ACCOUNT</small>
       <div class="acc">
@@ -101,11 +104,12 @@
   <div class="main">
     <h2>Ready to play</h2>
     <div class="sub">The fastest setup measured on this client is used by default.</div>
+    <div class="heap versions" id="versionRow">Version <span id="versionChips"></span></div>
     <div class="facts">
-      <div class="fact"><small>Java</small>21, with tuned memory flags</div>
+      <div class="fact"><small>Java</small><span id="javaFact">21, with tuned memory flags</span></div>
       <div class="fact"><small>Renderer</small><span id="rendererFact">ClientM Vulkan</span></div>
-      <div class="fact"><small>Graphics library</small>LWJGL 3</div>
-      <div class="fact"><small>Video preset on first launch</small>Low (max FPS)</div>
+      <div class="fact"><small>Graphics library</small><span id="lwjglFact">LWJGL 3</span></div>
+      <div class="fact"><small>Video preset on first launch</small><span id="presetFact">Low (max FPS)</span></div>
     </div>
     <div class="heap">Memory
       <button class="chip" data-gb="2">2 GB</button>
@@ -113,7 +117,7 @@
       <button class="chip" data-gb="4">4 GB</button>
       <button class="chip" data-gb="6">6 GB</button>
     </div>
-    <div class="heap">Renderer
+    <div class="heap" id="rendererRow">Renderer
       <button class="chip" data-renderer="vulkan">Vulkan</button>
       <button class="chip" data-renderer="opengl">OpenGL</button>
     </div>

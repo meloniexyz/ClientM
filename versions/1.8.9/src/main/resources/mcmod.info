@@ -1,0 +1,14 @@
+[{
+	"modid": "clientm",
+	"name": "ClientM",
+	"description": "Performance-focused PvP client mod.",
+	"version": "${version}",
+	"mcversion": "1.8.9",
+	"url": "",
+	"updateUrl": "",
+	"authorList": ["meloniexyz"],
+	"credits": "",
+	"logoFile": "",
+	"screenshots": [],
+	"dependencies": []
+}]

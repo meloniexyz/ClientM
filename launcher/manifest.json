@@ -1,5 +1,10 @@
 {
   "comment": "Everything the launcher downloads besides Mojang's own files. Sizes and SHA-256 are checked after download.",
+  "id": "1.7.10",
+  "versionId": "clientm",
+  "gameDir": "game",
+  "nativesDir": "natives",
+  "modJar": "ClientM.jar",
   "versionJson": {
     "url": "https://github.com/GTNewHorizons/lwjgl3ify/releases/download/3.0.33/version.json",
     "size": 73777,

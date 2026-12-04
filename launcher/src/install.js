@@ -1,6 +1,6 @@
-// Downloads and lays out everything the game needs: Minecraft 1.7.10 from Mojang, the Forge + LWJGL3 libraries
-// listed in lwjgl3ify's version file, a Java 21 runtime, and the mods. Safe to run on every launch: files that
-// are already there with the right size are skipped.
+// Downloads and lays out everything the game needs for one Minecraft version (see versions.js): the game from Mojang,
+// the libraries in the version file (lwjgl3ify's for 1.7.10, the bundled Forge one for 1.8.9), a Java runtime, and
+// the mods. Safe to run on every launch: files that are already there with the right size are skipped.
 const fs = require('fs');
 const fsp = fs.promises;
 const path = require('path');
@@ -105,8 +105,8 @@ async function installJava(root, major, progress) {
   return exe;
 }
 
-async function installMods(root, manifest, resourcesDir, progress) {
-  const mods = path.join(root, 'game', 'mods');
+async function installMods(gameDir, manifest, resourcesDir, progress) {
+  const mods = path.join(gameDir, 'mods');
   await fsp.mkdir(mods, { recursive: true });
   // Remove mod files an older launcher version put there; anything the user added is left alone.
   const listFile = path.join(mods, '.clientm-managed.json');
@@ -124,7 +124,9 @@ async function installMods(root, manifest, resourcesDir, progress) {
     progress('Downloading mods', done++ / manifest.mods.length);
     await fetchTo(m.url, path.join(mods, m.file), { size: m.size, sha256: m.sha256 });
   }
-  await fsp.copyFile(path.join(resourcesDir, 'mods', 'ClientM.jar'), path.join(mods, 'ClientM.jar'));
+  const jar = path.join(resourcesDir, 'mods', manifest.modJar || 'ClientM.jar');
+  if (!fs.existsSync(jar)) throw new Error('This launcher build has no ClientM mod for Minecraft ' + manifest.id + '.');
+  await fsp.copyFile(jar, path.join(mods, 'ClientM.jar'));
   await fsp.writeFile(listFile, JSON.stringify(wanted));
 }
 
@@ -199,17 +201,30 @@ async function enableCustomSkies(gameDir) {
   await fsp.writeFile(marker, 'ClientM switched on custom skies here once.\n');
 }
 
+/** Writes the version file: downloaded (1.7.10, lwjgl3ify's) or bundled with the launcher (1.8.9). */
+async function installVersionFile(manifest, versionFile) {
+  const v = manifest.versionJson;
+  if (v.url) return fetchTo(v.url, versionFile, v);
+  const text = await fsp.readFile(path.join(__dirname, '..', v.file), 'utf8');
+  await fsp.mkdir(path.dirname(versionFile), { recursive: true });
+  await fsp.writeFile(versionFile, text);
+}
+
+const hasMod = (manifest, prefix) => manifest.mods.some((m) => m.file.startsWith(prefix));
+
 /**
  * @param root          data folder (…\AppData\Roaming\ClientM\minecraft)
- * @param manifest      launcher/manifest.json
- * @param resourcesDir  folder holding mods/ClientM.jar
+ * @param manifest      one of versions.js's manifests (manifest.json is 1.7.10)
+ * @param resourcesDir  folder holding mods/<manifest.modJar>
  * @param progress      (text, fraction 0..1) => void
  */
 async function install(root, manifest, resourcesDir, progress) {
-  const versionDir = path.join(root, 'versions', VERSION_ID);
+  const versionId = manifest.versionId || VERSION_ID;
+  const gameDir = path.join(root, manifest.gameDir || 'game');
+  const versionDir = path.join(root, 'versions', versionId);
   const versionFile = path.join(versionDir, 'version.json');
   progress('Checking game files', 0);
-  await fetchTo(manifest.versionJson.url, versionFile, manifest.versionJson);
+  await installVersionFile(manifest, versionFile);
   const version = JSON.parse(await fsp.readFile(versionFile, 'utf8'));
 
   const clientJar = path.join(versionDir, 'client.jar');
@@ -217,7 +232,7 @@ async function install(root, manifest, resourcesDir, progress) {
   await fetchTo(c.url, clientJar, { size: c.size, sha1: c.sha1 });
 
   // Libraries (and the two old-style native bundles, which are unpacked)
-  const nativesDir = path.join(root, 'natives');
+  const nativesDir = path.join(root, manifest.nativesDir || 'natives');
   const classpath = [];
   const jobs = [];
   for (const lib of version.libraries) {
@@ -275,12 +290,12 @@ async function install(root, manifest, resourcesDir, progress) {
   }
 
   const java = await installJava(root, manifest.javaMajor, progress);
-  await installMods(root, manifest, resourcesDir, progress);
-  await fixServerCompatibility(path.join(root, 'game'));
-  await enableCustomSkies(path.join(root, 'game'));
+  await installMods(gameDir, manifest, resourcesDir, progress);
+  if (hasMod(manifest, 'hodgepodge')) await fixServerCompatibility(gameDir);
+  if (hasMod(manifest, 'angelica')) await enableCustomSkies(gameDir);
   progress('Ready', 1);
 
-  return { version, classpath, nativesDir, assetsDir, java, logConfig, logArgument: lf && lf.argument, gameDir: path.join(root, 'game') };
+  return { version, versionId, classpath, nativesDir, assetsDir, java, logConfig, logArgument: lf && lf.argument, gameDir };
 }
 
 module.exports = { install, allowed, VERSION_ID, hodgepodgeConfig };

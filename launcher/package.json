@@ -2,7 +2,7 @@
   "name": "clientm-launcher",
   "productName": "ClientM",
   "version": "0.3.10",
-  "description": "Launcher for the ClientM Minecraft 1.7.10 client",
+  "description": "Launcher for the ClientM Minecraft 1.7.10 and 1.8.9 client",
   "author": "meloniexyz",
   "main": "src/main.js",
   "scripts": {
@@ -28,6 +28,8 @@
     "files": [
       "src/**",
       "manifest.json",
+      "manifest-1.8.9.json",
+      "versions/**",
       "package.json"
     ],
     "extraResources": [

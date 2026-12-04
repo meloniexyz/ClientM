@@ -1,0 +1,21 @@
+{
+  "comment": "Minecraft 1.8.9 with Forge 11.15.1.2318. The version file is bundled (scripts/build-version-1.8.9.js); Forge 1.8.9 needs Java 8 and LWJGL 2.",
+  "id": "1.8.9",
+  "versionId": "clientm-1.8.9",
+  "gameDir": "game-1.8.9",
+  "nativesDir": "natives-1.8.9",
+  "modJar": "ClientM-1.8.9.jar",
+  "versionJson": { "file": "versions/1.8.9.json" },
+  "javaMajor": 8,
+  "mods": [],
+  "jvmFlags": [
+    "-XX:+UseG1GC",
+    "-XX:MaxGCPauseMillis=30",
+    "-XX:+UnlockExperimentalVMOptions",
+    "-XX:G1NewSizePercent=30",
+    "-XX:+AlwaysPreTouch",
+    "-XX:+DisableExplicitGC",
+    "-XX:+ParallelRefProcEnabled"
+  ],
+  "defaultHeapGb": 3
+}

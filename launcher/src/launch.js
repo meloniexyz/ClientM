@@ -28,7 +28,7 @@ function launch(inst, account, opts) {
     library_directory: path.dirname(inst.nativesDir) + path.sep + 'libraries',
     classpath_separator: path.delimiter,
     auth_player_name: account.name,
-    version_name: VERSION_ID,
+    version_name: inst.versionId || VERSION_ID,
     game_directory: inst.gameDir,
     assets_root: inst.assetsDir,
     assets_index_name: inst.version.assetIndex.id,

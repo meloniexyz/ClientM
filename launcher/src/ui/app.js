@@ -66,10 +66,50 @@ function render() {
   document
     .querySelectorAll('.chip[data-renderer]')
     .forEach((c) => c.classList.toggle('on', c.dataset.renderer === st.renderer));
-  $('rendererFact').textContent = st.renderer === 'opengl' ? 'Angelica on OpenGL' : 'ClientM Vulkan (fastest)';
+  renderVersion();
   if (!busy && !st.running && !$('status').classList.contains('err')) {
     status(!st.clientIdSet ? 'Add your Azure client ID in Settings to enable sign-in.' : !st.account ? 'Sign in to play.' : '');
   }
+}
+
+// What each Minecraft version runs on, for the facts panel.
+const VERSION_FACTS = {
+  '1.7.10': { java: '21, with tuned memory flags', lwjgl: 'LWJGL 3', preset: 'Low (max FPS)' },
+  '1.8.9': { java: '8 (Forge 1.8.9 needs it), tuned flags', lwjgl: 'LWJGL 2', preset: 'Your own settings' },
+};
+
+function renderVersion() {
+  const versions = st.gameVersions || ['1.7.10'];
+  const chips = $('versionChips');
+  chips.textContent = '';
+  for (const v of versions) {
+    const c = el('button', 'chip' + (v === st.gameVersion ? ' on' : ''), v);
+    c.id = 'ver-' + v;
+    c.disabled = busy || st.running;
+    c.onclick = async () => {
+      try {
+        st = await api.settings({ gameVersion: v });
+        render();
+      } catch (e) {
+        status(message(e), true);
+      }
+    };
+    chips.append(c);
+  }
+  $('versionRow').hidden = versions.length < 2;
+  $('mcTag').textContent = 'Minecraft ' + (st.gameVersion || '1.7.10');
+  const legacy = st.gameVersion === '1.7.10';
+  const f = VERSION_FACTS[st.gameVersion] || VERSION_FACTS['1.7.10'];
+  $('javaFact').textContent = f.java;
+  $('lwjglFact').textContent = f.lwjgl;
+  $('presetFact').textContent = f.preset;
+  // The Vulkan / Angelica renderer exists on 1.7.10 only.
+  $('rendererRow').hidden = !legacy;
+  $('rendererFact').textContent = !legacy
+    ? 'Vanilla OpenGL'
+    : st.renderer === 'opengl'
+      ? 'Angelica on OpenGL'
+      : 'ClientM Vulkan (fastest)';
 }
 
 async function refresh() {

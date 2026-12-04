@@ -1,10 +1,13 @@
 // Developer test, not part of the launcher: installs everything, then starts the game with a placeholder
 // session (the same kind the Gradle dev launch uses) so the download and launch path can be checked without
-// signing in. Usage: node scripts/dev-launch.js [extra env like CLIENTM_TOUR=bench]
+// signing in. Usage: node scripts/dev-launch.js [extra env like CLIENTM_TOUR=bench]; set CLIENTM_GAME_VERSION=1.8.9
+// in the environment to test 1.8.9.
 const path = require('path');
 const { install } = require('../src/install');
 const { launch } = require('../src/launch');
-const manifest = require('../manifest.json');
+const { manifestFor } = require('../src/versions');
+// CLIENTM_GAME_VERSION=1.8.9 picks the version (1.7.10 by default).
+const manifest = manifestFor(process.env.CLIENTM_GAME_VERSION || '1.7.10');
 
 (async () => {
   const root = path.join(process.env.APPDATA, 'ClientM', 'minecraft');

@@ -6,6 +6,7 @@ const auth = require('./auth');
 const { install } = require('./install');
 const { launch } = require('./launch');
 const manifest = require('../manifest.json');
+const { manifestFor, availableVersions, DEFAULT_VERSION } = require('./versions');
 const { autoUpdater } = require('electron-updater');
 
 // Developer aid: CLIENTM_USERDATA points the launcher at a separate data folder for tests.
@@ -33,9 +34,9 @@ function defaultHeapGb() {
 
 // AlwaysPreTouch makes Java claim all of the game's memory up front (fewer hitches later). On PCs with little RAM that
 // costs more than it saves, so it is left out below 12 GB.
-function jvmFlags() {
+function jvmFlags(m) {
   const low = require('os').totalmem() < 12 * GB;
-  return manifest.jvmFlags.filter((f) => !(low && f === '-XX:+AlwaysPreTouch'));
+  return m.jvmFlags.filter((f) => !(low && f === '-XX:+AlwaysPreTouch'));
 }
 
 function readSettings() {
@@ -45,7 +46,10 @@ function readSettings() {
   } catch (e) {
     // defaults
   }
-  return { heapGb: defaultHeapGb(), azureClientId: '', renderer: 'vulkan', ...s };
+  s = { heapGb: defaultHeapGb(), azureClientId: '', renderer: 'vulkan', gameVersion: DEFAULT_VERSION, ...s };
+  // A version this launcher build cannot start (its mod jar is missing) falls back to the default.
+  if (!availableVersions(resourcesDir).includes(s.gameVersion)) s.gameVersion = DEFAULT_VERSION;
+  return s;
 }
 
 function writeSettings(s) {
@@ -171,6 +175,8 @@ function state() {
     azureClientId: s.azureClientId,
     heapGb: s.heapGb,
     renderer: s.renderer,
+    gameVersion: s.gameVersion,
+    gameVersions: availableVersions(resourcesDir),
     running: !!game,
     version: app.getVersion(),
   };
@@ -186,6 +192,10 @@ ipcMain.handle('settings', (e, patch) => {
   const s = readSettings();
   if (typeof patch.heapGb === 'number') s.heapGb = Math.max(2, Math.min(8, Math.round(patch.heapGb)));
   if (typeof patch.azureClientId === 'string') s.azureClientId = patch.azureClientId.trim();
+  if (typeof patch.gameVersion === 'string' && availableVersions(resourcesDir).includes(patch.gameVersion)) {
+    if (game) throw new Error('Close Minecraft before switching versions.');
+    s.gameVersion = patch.gameVersion;
+  }
   if (patch.renderer === 'vulkan' || patch.renderer === 'opengl') {
     s.renderer = patch.renderer;
     // Picking Vulkan again clears the note the game leaves after a Vulkan session that did not close properly.
@@ -373,12 +383,15 @@ ipcMain.handle('play', async (e, opts) => {
     env = { CLIENTM_ACCOUNTS: writeGameAccounts(sessions.filter(Boolean), session.uuid) };
   }
 
-  const inst = await install(root, manifest, resourcesDir, (text, fraction) => send('progress', { text, fraction }));
-  // The game reads its renderer from this file at start-up (Vulkan when it is missing).
-  fs.mkdirSync(path.join(inst.gameDir, 'config'), { recursive: true });
-  fs.writeFileSync(path.join(inst.gameDir, 'config', 'clientm-renderer.txt'), s.renderer + '\n');
-  send('progress', { text: 'Starting Minecraft', fraction: 1 });
-  game = launch(inst, session, { heapGb: s.heapGb, jvmFlags: jvmFlags(), env });
+  const m = manifestFor(s.gameVersion);
+  const inst = await install(root, m, resourcesDir, (text, fraction) => send('progress', { text, fraction }));
+  if (m.id === '1.7.10') {
+    // The game reads its renderer from this file at start-up (Vulkan when it is missing). 1.7.10 only.
+    fs.mkdirSync(path.join(inst.gameDir, 'config'), { recursive: true });
+    fs.writeFileSync(path.join(inst.gameDir, 'config', 'clientm-renderer.txt'), s.renderer + '\n');
+  }
+  send('progress', { text: 'Starting Minecraft ' + m.id, fraction: 1 });
+  game = launch(inst, session, { heapGb: s.heapGb, jvmFlags: jvmFlags(m), env });
   game.on('exit', (code) => {
     game = null;
     if (env.CLIENTM_ACCOUNTS) fs.rmSync(env.CLIENTM_ACCOUNTS, { force: true });
@@ -409,8 +422,9 @@ function writeGameAccounts(sessions, activeUuid) {
 }
 
 ipcMain.handle('open-folder', () => {
-  fs.mkdirSync(path.join(root, 'game'), { recursive: true });
-  return shell.openPath(path.join(root, 'game'));
+  const dir = path.join(root, manifestFor(readSettings().gameVersion).gameDir || 'game');
+  fs.mkdirSync(dir, { recursive: true });
+  return shell.openPath(dir);
 });
 
 // ---------------------------------------------------------------- the Microsoft sign-in window
