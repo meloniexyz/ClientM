@@ -2,3 +2,4 @@ node_modules/
 dist/
 resources/mods/ClientM.jar
 resources/mods/ClientM-1.8.9.jar
+resources/mesa/

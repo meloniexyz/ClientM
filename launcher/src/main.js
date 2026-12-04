@@ -46,10 +46,72 @@ function readSettings() {
   } catch (e) {
     // defaults
   }
-  s = { heapGb: defaultHeapGb(), azureClientId: '', renderer: 'vulkan', gameVersion: DEFAULT_VERSION, ...s };
+  s = {
+    heapGb: defaultHeapGb(),
+    azureClientId: '',
+    renderer: 'vulkan', // 1.7.10: 'vulkan' (ClientM's own) or 'opengl'
+    renderer189: 'opengl', // 1.8.9: 'opengl' or 'zink' (Vulkan, experimental)
+    optifine: false, // 1.8.9 only
+    gameVersion: DEFAULT_VERSION,
+    ...s,
+  };
+  if (!zinkAvailable()) s.renderer189 = 'opengl';
   // A version this launcher build cannot start (its mod jar is missing) falls back to the default.
   if (!availableVersions(resourcesDir).includes(s.gameVersion)) s.gameVersion = DEFAULT_VERSION;
   return s;
+}
+
+// ---------------------------------------------------------------- 1.8.9: Vulkan (experimental) and OptiFine
+
+/** This build ships Mesa's Zink (resources/mesa, see scripts/fetch-mesa.js). */
+const zinkAvailable = () => fs.existsSync(path.join(resourcesDir, 'mesa', 'opengl32.dll'));
+
+// OptiFine may not be passed on, so the launcher cannot ship or download it: the player downloads it from
+// optifine.net and the launcher keeps the file here, putting it in the mods folder only while OptiFine is on.
+const OPTIFINE_PAGE = 'https://optifine.net/downloads';
+const optifineDir = path.join(root, 'optifine');
+
+/** True for an OptiFine jar made for 1.8.9 (by its name, and its class transformer inside). */
+function isOptifine189(file) {
+  if (!/optifine.*1\.8\.9.*\.jar$/i.test(path.basename(file))) return false;
+  try {
+    return !!new (require('adm-zip'))(file).getEntry('optifine/OptiFineClassTransformer.class');
+  } catch (e) {
+    return false;
+  }
+}
+
+/** The kept OptiFine jar, or null. */
+function optifineJar() {
+  try {
+    const f = fs.readdirSync(optifineDir).find((n) => isOptifine189(path.join(optifineDir, n)));
+    return f ? path.join(optifineDir, f) : null;
+  } catch (e) {
+    return null;
+  }
+}
+
+function keepOptifine(file) {
+  if (!isOptifine189(file)) throw new Error('That is not OptiFine for Minecraft 1.8.9.');
+  fs.rmSync(optifineDir, { recursive: true, force: true });
+  fs.mkdirSync(optifineDir, { recursive: true });
+  fs.copyFileSync(file, path.join(optifineDir, path.basename(file)));
+}
+
+/** Picks up an OptiFine 1.8.9 jar the player downloaded, so no file has to be chosen by hand. */
+function findDownloadedOptifine() {
+  if (optifineJar()) return;
+  try {
+    const downloads = app.getPath('downloads');
+    const found = fs
+      .readdirSync(downloads)
+      .map((n) => path.join(downloads, n))
+      .filter((f) => isOptifine189(f))
+      .sort((a, b) => fs.statSync(b).mtimeMs - fs.statSync(a).mtimeMs)[0];
+    if (found) keepOptifine(found);
+  } catch (e) {
+    // nothing there
+  }
 }
 
 function writeSettings(s) {
@@ -175,6 +237,10 @@ function state() {
     azureClientId: s.azureClientId,
     heapGb: s.heapGb,
     renderer: s.renderer,
+    renderer189: s.renderer189,
+    zinkAvailable: zinkAvailable(),
+    optifine: s.optifine,
+    optifineReady: !!optifineJar(),
     gameVersion: s.gameVersion,
     gameVersions: availableVersions(resourcesDir),
     running: !!game,
@@ -203,7 +269,25 @@ ipcMain.handle('settings', (e, patch) => {
       fs.rmSync(path.join(root, 'game', 'config', 'clientm-vulkan-crashed.txt'), { force: true });
     }
   }
+  if (patch.renderer189 === 'opengl' || (patch.renderer189 === 'zink' && zinkAvailable())) s.renderer189 = patch.renderer189;
+  if (typeof patch.optifine === 'boolean') {
+    s.optifine = patch.optifine;
+    if (s.optifine) findDownloadedOptifine();
+  }
   writeSettings(s);
+  return state();
+});
+
+ipcMain.handle('optifine-get', () => shell.openExternal(OPTIFINE_PAGE));
+
+ipcMain.handle('optifine-pick', async () => {
+  const { canceled, filePaths } = await dialog.showOpenDialog(win, {
+    title: 'Choose OptiFine for Minecraft 1.8.9',
+    defaultPath: app.getPath('downloads'),
+    properties: ['openFile'],
+    filters: [{ name: 'OptiFine', extensions: ['jar'] }],
+  });
+  if (!canceled && filePaths && filePaths[0]) keepOptifine(filePaths[0]);
   return state();
 });
 
@@ -384,7 +468,24 @@ ipcMain.handle('play', async (e, opts) => {
   }
 
   const m = manifestFor(s.gameVersion);
-  const inst = await install(root, m, resourcesDir, (text, fraction) => send('progress', { text, fraction }));
+  const options = {};
+  if (m.id === '1.8.9') {
+    if (s.optifine) {
+      findDownloadedOptifine();
+      const jar = optifineJar();
+      if (!jar) throw new Error('OptiFine is on, but its file is missing: use Get OptiFine, then try again (or Choose file).');
+      options.extraMods = [jar];
+    }
+    if (s.renderer189 === 'zink' && zinkAvailable()) {
+      options.zink = true;
+      // Mesa's driver runs OpenGL on Vulkan; CLIENTM_ZINK lets the game check that it really did (see ZinkCheck).
+      env.GALLIUM_DRIVER = 'zink';
+      env.CLIENTM_ZINK = '1';
+    }
+  }
+  const inst = await install(root, m, resourcesDir, (text, fraction) => send('progress', { text, fraction }), options);
+  const zinkFailedNote = path.join(inst.gameDir, 'config', 'clientm-zink-failed.txt');
+  fs.rmSync(zinkFailedNote, { force: true });
   if (m.id === '1.7.10') {
     // The game reads its renderer from this file at start-up (Vulkan when it is missing). 1.7.10 only.
     fs.mkdirSync(path.join(inst.gameDir, 'config'), { recursive: true });
@@ -395,7 +496,16 @@ ipcMain.handle('play', async (e, opts) => {
   game.on('exit', (code) => {
     game = null;
     if (env.CLIENTM_ACCOUNTS) fs.rmSync(env.CLIENTM_ACCOUNTS, { force: true });
-    send('game-exit', { code });
+    // Vulkan (experimental) could not start on this PC (the game left a note): back to OpenGL for next time.
+    let zinkFailed = false;
+    if (fs.existsSync(zinkFailedNote)) {
+      zinkFailed = true;
+      fs.rmSync(zinkFailedNote, { force: true });
+      const now = readSettings();
+      now.renderer189 = 'opengl';
+      writeSettings(now);
+    }
+    send('game-exit', { code, zinkFailed });
   });
   game.on('error', (err) => {
     game = null;

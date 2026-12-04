@@ -12,6 +12,8 @@ contextBridge.exposeInMainWorld('launcher', {
   importAccounts: (password) => ipcRenderer.invoke('import-accounts', password),
   play: (opts) => ipcRenderer.invoke('play', opts),
   openFolder: () => ipcRenderer.invoke('open-folder'),
+  optifineGet: () => ipcRenderer.invoke('optifine-get'),
+  optifinePick: () => ipcRenderer.invoke('optifine-pick'),
   openUrl: (url) => ipcRenderer.invoke('open-url', url),
   updateState: () => ipcRenderer.invoke('update-state'),
   installUpdate: () => ipcRenderer.invoke('update-install'),

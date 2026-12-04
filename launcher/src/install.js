@@ -106,12 +106,13 @@ async function installJava(root, major, progress) {
   return exe;
 }
 
-async function installMods(gameDir, manifest, resourcesDir, progress) {
+async function installMods(gameDir, manifest, resourcesDir, progress, extraJars = []) {
   const mods = path.join(gameDir, 'mods');
   await fsp.mkdir(mods, { recursive: true });
-  // Remove mod files an older launcher version put there; anything the user added is left alone.
+  // Remove mod files an older launcher version put there (or an option that was switched off, like OptiFine);
+  // anything the user added is left alone.
   const listFile = path.join(mods, '.clientm-managed.json');
-  const wanted = [...manifest.mods.map((m) => m.file), 'ClientM.jar'];
+  const wanted = [...manifest.mods.map((m) => m.file), 'ClientM.jar', ...extraJars.map((j) => path.basename(j))];
   let previous = [];
   try {
     previous = JSON.parse(await fsp.readFile(listFile, 'utf8'));
@@ -128,6 +129,7 @@ async function installMods(gameDir, manifest, resourcesDir, progress) {
   const jar = path.join(resourcesDir, 'mods', manifest.modJar || 'ClientM.jar');
   if (!fs.existsSync(jar)) throw new Error('This launcher build has no ClientM mod for Minecraft ' + manifest.id + '.');
   await fsp.copyFile(jar, path.join(mods, 'ClientM.jar'));
+  for (const extra of extraJars) await fsp.copyFile(extra, path.join(mods, path.basename(extra)));
   await fsp.writeFile(listFile, JSON.stringify(wanted));
 }
 
@@ -214,12 +216,49 @@ async function installVersionFile(manifest, versionFile) {
 const hasMod = (manifest, prefix) => manifest.mods.some((m) => m.file.startsWith(prefix));
 
 /**
+ * Java for the "Vulkan (experimental)" renderer on 1.8.9: the same runtime, with Mesa's OpenGL-on-Vulkan driver
+ * (Zink, from resources/mesa) next to javaw.exe, where Windows looks for opengl32.dll first. It is a separate folder
+ * of hard links to the normal runtime's files, so it takes no extra space and the normal runtime keeps the graphics
+ * card's own OpenGL.
+ */
+async function installZinkRuntime(root, javaw, resourcesDir, progress) {
+  const mesa = path.join(resourcesDir, 'mesa');
+  if (!fs.existsSync(path.join(mesa, 'opengl32.dll'))) throw new Error('This launcher build has no Vulkan (experimental) renderer.');
+  const jre = path.dirname(path.dirname(javaw));
+  const dest = path.join(root, 'runtime', 'java' + path.basename(path.dirname(jre)).replace(/^java/, '') + '-zink', path.basename(jre));
+  const marker = path.join(dest, '.clientm-zink');
+  const want = jre + '|' + (await fsp.readFile(path.join(mesa, 'VERSION'), 'utf8')).trim();
+  const exe = path.join(dest, 'bin', path.basename(javaw));
+  try {
+    if ((await fsp.readFile(marker, 'utf8')) === want && fs.existsSync(exe)) return exe;
+  } catch (e) {
+    // not made yet
+  }
+  progress('Setting up Vulkan', 0);
+  await fsp.rm(path.dirname(dest), { recursive: true, force: true });
+  const linkTree = async (from, to) => {
+    await fsp.mkdir(to, { recursive: true });
+    for (const entry of await fsp.readdir(from, { withFileTypes: true })) {
+      const a = path.join(from, entry.name);
+      const b = path.join(to, entry.name);
+      if (entry.isDirectory()) await linkTree(a, b);
+      else await fsp.link(a, b).catch(() => fsp.copyFile(a, b)); // another drive: copy instead
+    }
+  };
+  await linkTree(jre, dest);
+  for (const f of ['opengl32.dll', 'libgallium_wgl.dll']) await fsp.copyFile(path.join(mesa, f), path.join(dest, 'bin', f));
+  await fsp.writeFile(marker, want);
+  return exe;
+}
+
+/**
  * @param root          data folder (…\AppData\Roaming\ClientM\minecraft)
  * @param manifest      one of versions.js's manifests (manifest.json is 1.7.10)
  * @param resourcesDir  folder holding mods/<manifest.modJar>
  * @param progress      (text, fraction 0..1) => void
+ * @param options      { zink: use Vulkan (experimental), extraMods: [jar paths to put in mods, like OptiFine] }
  */
-async function install(root, manifest, resourcesDir, progress) {
+async function install(root, manifest, resourcesDir, progress, options = {}) {
   const versionId = manifest.versionId || VERSION_ID;
   const gameDir = path.join(root, manifest.gameDir || 'game');
   const versionDir = path.join(root, 'versions', versionId);
@@ -297,8 +336,9 @@ async function install(root, manifest, resourcesDir, progress) {
     await fetchTo(lf.file.url, logConfig, { size: lf.file.size, sha1: lf.file.sha1 });
   }
 
-  const java = await installJava(root, manifest.javaMajor, progress);
-  await installMods(gameDir, manifest, resourcesDir, progress);
+  let java = await installJava(root, manifest.javaMajor, progress);
+  if (options.zink) java = await installZinkRuntime(root, java, resourcesDir, progress);
+  await installMods(gameDir, manifest, resourcesDir, progress, options.extraMods || []);
   if (hasMod(manifest, 'hodgepodge')) await fixServerCompatibility(gameDir);
   if (hasMod(manifest, 'angelica')) await enableCustomSkies(gameDir);
   progress('Ready', 1);

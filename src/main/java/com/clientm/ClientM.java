@@ -40,6 +40,7 @@ public class ClientM {
         modules.init();
         net.minecraftforge.common.MinecraftForge.EVENT_BUS.register(new com.clientm.gui.ClientMainMenu.Hook());
         // #if MC189
+        // $$ com.clientm.compat.ZinkCheck.run(net.minecraft.client.Minecraft.getMinecraft().mcDataDir);
         // $$ if (com.clientm.debug.SmokeTest.requested())
         // $$ net.minecraftforge.common.MinecraftForge.EVENT_BUS.register(new com.clientm.debug.SmokeTest());
         // #else

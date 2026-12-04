@@ -103,11 +103,31 @@ function renderVersion() {
   $('javaFact').textContent = f.java;
   $('lwjglFact').textContent = f.lwjgl;
   $('presetFact').textContent = f.preset;
-  // The Vulkan / Angelica renderer exists on 1.7.10 only; on 1.8.9 Vulkan is announced for the next release.
-  document.querySelectorAll('.chip[data-renderer]').forEach((c) => (c.hidden = !legacy));
-  $('vulkanSoon').hidden = legacy;
+  // 1.7.10: ClientM's Vulkan renderer or Angelica on OpenGL. 1.8.9: OpenGL, or Vulkan through Mesa's Zink
+  // (experimental), and OptiFine.
+  document.querySelectorAll('.chip[data-renderer]').forEach((c) => {
+    c.hidden = !legacy;
+    c.classList.toggle('on', c.dataset.renderer === st.renderer);
+  });
+  document.querySelectorAll('.chip[data-renderer189]').forEach((c) => {
+    c.hidden = legacy || (c.dataset.renderer189 === 'zink' && !st.zinkAvailable);
+    c.classList.toggle('on', c.dataset.renderer189 === st.renderer189);
+  });
+  $('optifineRow').hidden = legacy;
+  document
+    .querySelectorAll('.chip[data-optifine]')
+    .forEach((c) => c.classList.toggle('on', (c.dataset.optifine === 'on') === !!st.optifine));
+  const needsFile = st.optifine && !st.optifineReady;
+  $('optifineGet').hidden = !needsFile;
+  $('optifinePick').hidden = !needsFile;
+  $('optifineNote').textContent = needsFile
+    ? 'Download 1.8.9 HD U M5:'
+    : st.optifine && st.renderer189 === 'zink'
+      ? 'Works on Vulkan; OpenGL keeps FPS steadier with OptiFine'
+      : '';
+  const zink = st.renderer189 === 'zink';
   $('rendererFact').textContent = !legacy
-    ? 'OpenGL (Vulkan next release)'
+    ? (zink ? 'Vulkan (experimental, Zink)' : 'OpenGL') + (st.optifine ? ' + OptiFine' : '')
     : st.renderer === 'opengl'
       ? 'Angelica on OpenGL'
       : 'ClientM Vulkan (fastest)';
@@ -258,6 +278,34 @@ document.querySelectorAll('.chip[data-gb]').forEach((c) => {
   };
 });
 
+async function apply(patch) {
+  try {
+    st = await api.settings(patch);
+    render();
+  } catch (e) {
+    status(message(e), true);
+  }
+}
+document.querySelectorAll('.chip[data-renderer189]').forEach((c) => {
+  c.onclick = () => apply({ renderer189: c.dataset.renderer189 });
+});
+document.querySelectorAll('.chip[data-optifine]').forEach((c) => {
+  c.onclick = () => apply({ optifine: c.dataset.optifine === 'on' });
+});
+$('optifineGet').onclick = () => api.optifineGet();
+$('optifinePick').onclick = async () => {
+  try {
+    st = await api.optifinePick();
+    render();
+  } catch (e) {
+    status(message(e), true);
+  }
+};
+// Coming back from the browser after downloading OptiFine: look for the file again.
+window.addEventListener('focus', () => {
+  if (st && st.optifine && !st.optifineReady) apply({ optifine: true });
+});
+
 document.querySelectorAll('.chip[data-renderer]').forEach((c) => {
   c.onclick = async () => {
     st = await api.settings({ renderer: c.dataset.renderer });
@@ -290,6 +338,10 @@ api.on('progress', (d) => {
 api.on('game-exit', async (d) => {
   $('bar').style.width = '0';
   await refresh();
+  if (d.zinkFailed) {
+    status('Vulkan (experimental) does not run on this PC, so 1.8.9 is back on OpenGL.', true);
+    return;
+  }
   status(d.error ? 'Could not start Java: ' + d.error : d.code ? 'Minecraft closed with an error (code ' + d.code + '). See launcher-game.log in the game folder.' : '', !!(d.error || d.code));
 });
 
