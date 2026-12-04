@@ -8,6 +8,7 @@ const crypto = require('crypto');
 const { pipeline } = require('stream/promises');
 const { Readable } = require('stream');
 const AdmZip = require('adm-zip');
+const { syncSettings } = require('./settings-sync');
 
 const VERSION_ID = 'clientm';
 
@@ -226,6 +227,13 @@ async function install(root, manifest, resourcesDir, progress) {
   progress('Checking game files', 0);
   await installVersionFile(manifest, versionFile);
   const version = JSON.parse(await fsp.readFile(versionFile, 'utf8'));
+
+  // Settings changed while playing another version come along (see settings-sync.js).
+  const { GAME_VERSIONS } = require('./versions');
+  const otherDirs = Object.values(GAME_VERSIONS)
+    .map((m) => path.join(root, m.gameDir || 'game'))
+    .filter((dir) => dir !== gameDir);
+  await syncSettings(gameDir, otherDirs);
 
   const clientJar = path.join(versionDir, 'client.jar');
   const c = version.downloads.client;

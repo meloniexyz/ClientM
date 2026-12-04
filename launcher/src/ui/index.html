@@ -52,7 +52,8 @@
   .chip.on { background: var(--preset); border-color: var(--preset); color: var(--ink); font-weight: 700; }
   .heap.versions { margin: 0 0 12px; }
   .heap.versions span { display: flex; gap: 6px; }
-  .heap[hidden] { display: none; }
+  .heap[hidden], .chip[hidden], .soon[hidden] { display: none; }
+  .soon { color: var(--accent); font-size: 12px; font-weight: 600; }
   .status { color: var(--text2); font-size: 13px; min-height: 20px; margin-bottom: 8px; }
   .status.err { color: var(--accent); }
   .bar { height: 4px; border-radius: 2px; background: var(--row); overflow: hidden; margin-bottom: 14px; }
@@ -120,6 +121,7 @@
     <div class="heap" id="rendererRow">Renderer
       <button class="chip" data-renderer="vulkan">Vulkan</button>
       <button class="chip" data-renderer="opengl">OpenGL</button>
+      <span class="soon" id="vulkanSoon" hidden>Vulkan is coming to 1.8.9 in the next release</span>
     </div>
     <div class="sp"></div>
     <div class="status" id="status"></div>

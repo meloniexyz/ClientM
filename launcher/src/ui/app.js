@@ -75,7 +75,7 @@ function render() {
 // What each Minecraft version runs on, for the facts panel.
 const VERSION_FACTS = {
   '1.7.10': { java: '21, with tuned memory flags', lwjgl: 'LWJGL 3', preset: 'Low (max FPS)' },
-  '1.8.9': { java: '8 (Forge 1.8.9 needs it), tuned flags', lwjgl: 'LWJGL 2', preset: 'Your own settings' },
+  '1.8.9': { java: '8 (Forge 1.8.9 needs it), tuned flags', lwjgl: 'LWJGL 2', preset: 'Low, or your 1.7.10 settings' },
 };
 
 function renderVersion() {
@@ -103,10 +103,11 @@ function renderVersion() {
   $('javaFact').textContent = f.java;
   $('lwjglFact').textContent = f.lwjgl;
   $('presetFact').textContent = f.preset;
-  // The Vulkan / Angelica renderer exists on 1.7.10 only.
-  $('rendererRow').hidden = !legacy;
+  // The Vulkan / Angelica renderer exists on 1.7.10 only; on 1.8.9 Vulkan is announced for the next release.
+  document.querySelectorAll('.chip[data-renderer]').forEach((c) => (c.hidden = !legacy));
+  $('vulkanSoon').hidden = legacy;
   $('rendererFact').textContent = !legacy
-    ? 'Vanilla OpenGL'
+    ? 'OpenGL (Vulkan next release)'
     : st.renderer === 'opengl'
       ? 'Angelica on OpenGL'
       : 'ClientM Vulkan (fastest)';
