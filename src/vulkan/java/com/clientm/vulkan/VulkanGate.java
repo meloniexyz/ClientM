@@ -18,9 +18,11 @@ import me.eigenraven.lwjgl3ify.api.Lwjgl3Aware;
  * Decides whether this start uses the ClientM Vulkan renderer and, if so, creates the game window for Vulkan instead
  * of OpenGL. Called by name from MixinForgeHooksClient_VulkanDisplay in the main mod code.
  *
- * Vulkan is the default. OpenGL is chosen with a file config/clientm-renderer.txt containing "opengl" (the launcher's
- * renderer setting writes it), the environment variable CLIENTM_RENDERER=opengl or -Dclientm.renderer=opengl. Anything
- * going wrong while setting Vulkan up falls back to OpenGL.
+ * Vulkan is the default and stays the default: only the player turns it off, with the launcher's renderer setting or
+ * the Renderer setting in the game's video settings. Both write config/clientm-renderer.txt ("opengl" turns it off).
+ * The environment variable CLIENTM_RENDERER=opengl and -Dclientm.renderer=opengl do the same for one start. A game
+ * that crashed or was closed the hard way does not change the choice. Anything going wrong while setting Vulkan up
+ * falls back to OpenGL for that start only.
  */
 // Calls LWJGL 3 directly, so lwjgl3ify must not redirect it to its LWJGL 2 compatibility layer.
 @Lwjgl3Aware
@@ -53,13 +55,7 @@ public final class VulkanGate {
         }
         if (!explicit && shaderPackSelected()) {
             LOG.info("A shader pack is selected: shader packs need OpenGL, so this start uses OpenGL");
-            reason = "A shader pack is selected, and shader packs need OpenGL: this start uses OpenGL.";
-            return false;
-        }
-        if (!explicit && crashedLastTime()) {
-            LOG.warn("The Vulkan renderer did not shut down properly last time: this start uses OpenGL");
-            reason = "ClientM's Vulkan renderer did not close properly last time, so this start uses OpenGL. "
-                + "Pick Vulkan in the launcher to try it again.";
+            reason = "A shader pack is selected, and shader packs need OpenGL: ClientM's Vulkan renderer is off for this start.";
             return false;
         }
         return true;
@@ -90,11 +86,6 @@ public final class VulkanGate {
     }
 
     private static final java.io.File SHADERS = new java.io.File("config/shaders.properties");
-    /** Exists while the Vulkan renderer runs; left behind when the game did not close properly. */
-    private static final java.io.File RUNNING = new java.io.File("config/.clientm-vulkan-running");
-    /** Written after such a start; Vulkan stays off until the player picks it again (the launcher removes it). */
-    private static final java.io.File CRASHED = new java.io.File("config/clientm-vulkan-crashed.txt");
-
     /** Angelica's shader settings name an active shader pack (they use OpenGL features Vulkan does not cover). */
     private static long shadersStamp = Long.MIN_VALUE;
     private static boolean shadersSelected;
@@ -125,35 +116,6 @@ public final class VulkanGate {
                 .trim())
             && !pack.isEmpty()
             && !pack.equals("(off)");
-    }
-
-    private static boolean crashedLastTime() {
-        if (RUNNING.exists()) {
-            RUNNING.delete();
-            try {
-                CRASHED.getParentFile()
-                    .mkdirs();
-                java.nio.file.Files.write(
-                    CRASHED.toPath(),
-                    ("The Vulkan renderer did not close properly last time, so ClientM uses OpenGL.\n"
-                        + "Pick Vulkan in the ClientM launcher, or delete this file, to use Vulkan again.\n")
-                            .getBytes(java.nio.charset.StandardCharsets.UTF_8));
-            } catch (Throwable ignored) {}
-        }
-        return CRASHED.exists();
-    }
-
-    /** Called once Vulkan has the window, and again when it shuts down properly. */
-    static void markRunning(boolean running) {
-        try {
-            if (running) {
-                RUNNING.getParentFile()
-                    .mkdirs();
-                java.nio.file.Files.write(RUNNING.toPath(), new byte[0]);
-            } else {
-                RUNNING.delete();
-            }
-        } catch (Throwable ignored) {}
     }
 
     /** True once the window belongs to Vulkan; the backend reports itself available only then. */
@@ -206,7 +168,6 @@ public final class VulkanGate {
         }
         if (engaged && failure == null) {
             installDrawable();
-            markRunning(true);
             LOG.info("Created the game window for Vulkan");
             return true;
         }

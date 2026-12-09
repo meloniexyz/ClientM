@@ -24,6 +24,16 @@ public abstract class MixinForgeHooksClient_VulkanDisplay {
     @Inject(method = "createDisplay", at = @At("HEAD"), cancellable = true, require = 0)
     private static void clientm$vulkanWindow(CallbackInfo ci) {
         try {
+            // The LWJGL 3 window gets vanilla's window class and takes clicks other programs send it.
+            Class.forName("com.clientm.vulkan.ClickerCompat")
+                .getMethod("install")
+                .invoke(null);
+        } catch (ClassNotFoundException | NoClassDefFoundError e) {
+            // Not an LWJGL 3 launch: the window already is vanilla's.
+        } catch (Throwable t) {
+            ClientM.LOG.warn("ClientM could not set up the vanilla window class", t);
+        }
+        try {
             Class.forName("com.clientm.vulkan.TestWindow")
                 .getMethod("place")
                 .invoke(null);

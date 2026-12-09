@@ -338,6 +338,11 @@ api.on('progress', (d) => {
 api.on('game-exit', async (d) => {
   $('bar').style.width = '0';
   await refresh();
+  // The game asked to be started again (a renderer change in its settings): same account, same kind of start.
+  if (d.restart) {
+    play(d.test);
+    return;
+  }
   if (d.zinkFailed) {
     status('Vulkan (experimental) does not run on this PC, so 1.8.9 is back on OpenGL.', true);
     return;

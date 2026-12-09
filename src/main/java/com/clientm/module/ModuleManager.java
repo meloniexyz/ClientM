@@ -287,6 +287,10 @@ public class ModuleManager {
             applyTunedDefaults2();
             String reason = (String) vulkanGate("openGlReason");
             if (reason != null) chat(reason);
+            chat(
+                "Renderer: " + com.clientm.compat.RendererInfo.name()
+                    + ". "
+                    + com.clientm.compat.RendererInfo.explanation());
             for (Module m : all) if (m.enabled) m.onSettingsChanged();
         }
         for (Module m : all) if (m.enabled || editing) m.onTick();

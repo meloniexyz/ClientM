@@ -28,7 +28,9 @@ function launch(inst, account, opts) {
     library_directory: path.dirname(inst.nativesDir) + path.sep + 'libraries',
     classpath_separator: path.delimiter,
     auth_player_name: account.name,
-    version_name: inst.versionId || VERSION_ID,
+    // The plain Minecraft version ("1.7.10", "1.8.9"), as the vanilla launcher passes it, so other programs that
+    // look at the game's command line see which version is running.
+    version_name: inst.gameVersion || inst.versionId || VERSION_ID,
     game_directory: inst.gameDir,
     assets_root: inst.assetsDir,
     assets_index_name: inst.version.assetIndex.id,
@@ -52,12 +54,12 @@ function launch(inst, account, opts) {
 
   fs.mkdirSync(inst.gameDir, { recursive: true });
   const log = fs.openSync(path.join(inst.gameDir, 'launcher-game.log'), 'w');
-  // java.exe (not javaw.exe) so the game's output goes to the log file.
-  const java = inst.java.replace(/javaw\.exe$/i, 'java.exe');
-  return spawn(java, args, {
+  // javaw.exe, like the vanilla launcher: other programs look for the game under that name. Its output still goes
+  // to the log file, because the file is handed over as its standard output.
+  return spawn(inst.java, args, {
     cwd: inst.gameDir,
     stdio: ['ignore', log, log],
-    windowsHide: true,
+    // No windowsHide: javaw.exe has no console to hide, and the flag would keep the game's own window hidden.
     env: { ...process.env, ...(opts.env || {}) },
   });
 }

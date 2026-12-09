@@ -44,7 +44,8 @@
     "MixinWorld_ParticleCollision",
     "MixinGlStreamingRing_BatchSync",
     "MixinRenderBlocks_HideFoliage",
-    "MixinTextureAtlasSprite_ClearGlass"
+    "MixinTextureAtlasSprite_ClearGlass",
+    "MixinRendererOptionPages_ClientM"
   ],
   "server": []
 }

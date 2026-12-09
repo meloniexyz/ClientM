@@ -107,7 +107,6 @@ public final class VulkanRenderBackend extends RenderBackend {
     public void shutdown() {
         VulkanDevice d = VulkanGate.device();
         if (d != null) d.destroy();
-        VulkanGate.markRunning(false); // closed properly: the next start may use Vulkan again
     }
 
     @Override

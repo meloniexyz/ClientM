@@ -39,6 +39,11 @@ function jvmFlags(m) {
   return m.jvmFlags.filter((f) => !(low && f === '-XX:+AlwaysPreTouch'));
 }
 
+/** Where the 1.7.10 game reads its renderer from ("vulkan" or "opengl"); its Renderer setting writes it too. */
+function rendererFile() {
+  return path.join(root, 'game', 'config', 'clientm-renderer.txt');
+}
+
 function readSettings() {
   let s = {};
   try {
@@ -55,6 +60,13 @@ function readSettings() {
     gameVersion: DEFAULT_VERSION,
     ...s,
   };
+  // The game's own Renderer setting writes this file too, so it is the one place the 1.7.10 choice lives.
+  try {
+    const inGame = fs.readFileSync(rendererFile(), 'utf8').trim().toLowerCase();
+    if (inGame === 'vulkan' || inGame === 'opengl') s.renderer = inGame;
+  } catch (e) {
+    // not written yet: the saved setting stands
+  }
   if (!zinkAvailable()) s.renderer189 = 'opengl';
   // A version this launcher build cannot start (its mod jar is missing) falls back to the default.
   if (!availableVersions(resourcesDir).includes(s.gameVersion)) s.gameVersion = DEFAULT_VERSION;
@@ -264,10 +276,9 @@ ipcMain.handle('settings', (e, patch) => {
   }
   if (patch.renderer === 'vulkan' || patch.renderer === 'opengl') {
     s.renderer = patch.renderer;
-    // Picking Vulkan again clears the note the game leaves after a Vulkan session that did not close properly.
-    if (patch.renderer === 'vulkan') {
-      fs.rmSync(path.join(root, 'game', 'config', 'clientm-vulkan-crashed.txt'), { force: true });
-    }
+    // Written right away (not only at Play), so the launcher and the game's Renderer setting always agree.
+    fs.mkdirSync(path.dirname(rendererFile()), { recursive: true });
+    fs.writeFileSync(rendererFile(), s.renderer + '\n');
   }
   if (patch.renderer189 === 'opengl' || (patch.renderer189 === 'zink' && zinkAvailable())) s.renderer189 = patch.renderer189;
   if (typeof patch.optifine === 'boolean') {
@@ -491,6 +502,10 @@ ipcMain.handle('play', async (e, opts) => {
     fs.mkdirSync(path.join(inst.gameDir, 'config'), { recursive: true });
     fs.writeFileSync(path.join(inst.gameDir, 'config', 'clientm-renderer.txt'), s.renderer + '\n');
   }
+  // The game may ask to be started again (its Renderer setting: "Restart game"). It leaves this note and closes.
+  const restartNote = path.join(inst.gameDir, 'config', 'clientm-restart.txt');
+  fs.rmSync(restartNote, { force: true });
+  env.CLIENTM_LAUNCHER = '1';
   send('progress', { text: 'Starting Minecraft ' + m.id, fraction: 1 });
   game = launch(inst, session, { heapGb: s.heapGb, jvmFlags: jvmFlags(m), env });
   game.on('exit', (code) => {
@@ -505,7 +520,9 @@ ipcMain.handle('play', async (e, opts) => {
       now.renderer189 = 'opengl';
       writeSettings(now);
     }
-    send('game-exit', { code, zinkFailed });
+    const restart = !code && fs.existsSync(restartNote);
+    fs.rmSync(restartNote, { force: true });
+    send('game-exit', { code, zinkFailed, restart, test: !!(opts && opts.test) });
   });
   game.on('error', (err) => {
     game = null;

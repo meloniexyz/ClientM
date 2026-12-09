@@ -343,7 +343,7 @@ async function install(root, manifest, resourcesDir, progress, options = {}) {
   if (hasMod(manifest, 'angelica')) await enableCustomSkies(gameDir);
   progress('Ready', 1);
 
-  return { version, versionId, classpath, nativesDir, assetsDir, java, logConfig, logArgument: lf && lf.argument, gameDir };
+  return { version, versionId, gameVersion: manifest.id, classpath, nativesDir, assetsDir, java, logConfig, logArgument: lf && lf.argument, gameDir };
 }
 
 module.exports = { install, allowed, VERSION_ID, hodgepodgeConfig };

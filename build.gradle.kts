@@ -56,6 +56,8 @@ dependencies {
     // Angelica's records are compiled down to Java 8 and extend this library's Record stand-in.
     "vulkanCompileOnly"("xyz.wagyourtail.jvmdowngrader:jvmdowngrader-java-api:1.3.5:downgraded-8")
     "vulkanCompileOnly"("org.apache.logging.log4j:log4j-api:2.0-beta9")
+    // Angelica's settings pages hand out Guava lists (the Renderer page, see RendererPage); 17.0 is Minecraft 1.7.10's.
+    "vulkanCompileOnly"("com.google.guava:guava:17.0")
     // Vulkan's Java bindings for the Java 21/25 dev launches; on Windows they use the system's vulkan-1.dll.
     "lwjgl3Classpath"("org.lwjgl:lwjgl-vulkan:3.4.2")
     runtimeOnly(vulkan.output)
