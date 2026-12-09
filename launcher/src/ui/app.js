@@ -5,14 +5,29 @@ let busy = false;
 let loginUrl = null;
 
 function status(text, isError) {
-  $('status').textContent = text || '';
-  $('status').classList.toggle('err', !!isError);
+  const s = $('status');
+  s.textContent = text || '';
+  s.classList.toggle('err', !!isError);
+  // An error shakes once; taking the class off first lets the next error shake again.
+  s.classList.remove('shake');
+  if (isError) {
+    void s.offsetWidth;
+    s.classList.add('shake');
+    sfx.error();
+  }
 }
 
-// A grey 8x8 head for accounts without a saved face.
+// Runs a change to the page as a short cross-fade (the facts and rows differ between versions).
+function smooth(change) {
+  if (document.startViewTransition && !matchMedia('(prefers-reduced-motion: reduce)').matches) {
+    document.startViewTransition(change);
+  } else change();
+}
+
+// An empty 8x8 head for accounts without a saved face: the .face background shows through, in either theme.
 const NO_FACE =
   'data:image/svg+xml;utf8,' +
-  encodeURIComponent('<svg xmlns="http://www.w3.org/2000/svg" width="8" height="8"><rect width="8" height="8" fill="#2a2a33"/></svg>');
+  encodeURIComponent('<svg xmlns="http://www.w3.org/2000/svg" width="8" height="8"><rect width="8" height="8" fill="#8886"/></svg>');
 
 function el(tag, cls, text) {
   const e = document.createElement(tag);
@@ -24,8 +39,9 @@ function el(tag, cls, text) {
 function renderAccounts() {
   const list = $('accList');
   list.textContent = '';
-  for (const a of st.accounts || []) {
+  for (const [i, a] of (st.accounts || []).entries()) {
     const row = el('div', 'accrow' + (a.active ? ' on' : ''));
+    row.style.setProperty('--i', i);
     const img = el('img', 'face sm');
     img.src = a.face || NO_FACE;
     row.append(img, el('b', '', a.name));
@@ -89,7 +105,7 @@ function renderVersion() {
     c.onclick = async () => {
       try {
         st = await api.settings({ gameVersion: v });
-        render();
+        smooth(render);
       } catch (e) {
         status(message(e), true);
       }
@@ -363,6 +379,68 @@ $('updateBtn').onclick = () => {
   if (st.running) return status('Close Minecraft first, then restart to update.', true);
   api.installUpdate();
 };
+
+// ---- look: dark (default) or light, kept in localStorage; theme.js applies it before the first paint
+const root = document.documentElement;
+function setTheme(theme) {
+  const swap = () => {
+    // No element animates its own colours during the swap; the window cross-fades as a whole instead.
+    root.classList.add('theme-switching');
+    root.dataset.theme = theme;
+    $('themeBtn').setAttribute('aria-checked', String(theme === 'dark'));
+    void root.offsetHeight;
+    setTimeout(() => root.classList.remove('theme-switching'), 80);
+  };
+  try {
+    localStorage.setItem('clientm_theme', theme);
+  } catch (_) {}
+  const still = matchMedia('(prefers-reduced-motion: reduce)').matches;
+  if (document.startViewTransition && !still) document.startViewTransition(swap);
+  else swap();
+}
+// (A page without the switch, like craft.html, brings its own themes.)
+if ($('themeBtn')) {
+  $('themeBtn').setAttribute('aria-checked', String(root.dataset.theme !== 'light'));
+  $('themeBtn').onclick = () => {
+    const next = root.dataset.theme === 'light' ? 'dark' : 'light';
+    sfx[next]();
+    setTheme(next);
+  };
+}
+
+// ---- sounds (sound.js): one listener picks the sound for whatever was pressed; dialogs sound as they
+// open and close; the speaker button mutes all of it.
+$('soundBtn').setAttribute('aria-pressed', String(sfx.muted()));
+$('soundBtn').onclick = () => {
+  sfx.setMuted(!sfx.muted());
+  $('soundBtn').setAttribute('aria-pressed', String(sfx.muted()));
+  sfx.unmute();
+};
+document.addEventListener('click', (ev) => {
+  const b = ev.target.closest('button');
+  // data-sfx="own": the button plays its own sound.
+  if (!b || b.disabled || b.id === 'soundBtn' || b.id === 'themeBtn' || b.dataset.sfx === 'own') return;
+  if (b.id === 'playBtn' || b.id === 'testBtn') sfx.play();
+  else if (b.classList.contains('chip')) {
+    // Its place among the chips showing in its row sets the pitch.
+    const row = [...b.parentElement.querySelectorAll('.chip')].filter((c) => !c.hidden);
+    sfx.select(row.indexOf(b));
+  } else sfx.tap();
+});
+for (const dlg of document.querySelectorAll('.overlay')) {
+  let shown = false;
+  new MutationObserver(() => {
+    const now = dlg.classList.contains('show');
+    if (now !== shown) (shown = now) ? sfx.open() : sfx.close();
+  }).observe(dlg, { attributes: true, attributeFilter: ['class'] });
+}
+
+// Opening animation: the children of each column rise in one after another, then the class goes so rows
+// that appear later (the update button, OptiFine) show at once.
+for (const col of document.querySelectorAll('.side, .main')) {
+  [...col.children].forEach((c, i) => c.style.setProperty('--i', i));
+}
+setTimeout(() => document.body.classList.remove('intro'), 1200);
 
 api.on('accounts', (state) => {
   st = state;

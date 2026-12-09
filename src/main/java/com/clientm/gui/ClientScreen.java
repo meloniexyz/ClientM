@@ -34,21 +34,21 @@ import com.clientm.setting.Setting;
 public class ClientScreen extends GuiScreen {
 
     // ClientM's colours: black, the red accent and the purple of the presets
-    private static final int GLASS = 0xF20B0B0E;
-    private static final int EDGE = 0x1CFFFFFF;
-    private static final int SPLIT = 0x12FFFFFF;
-    private static final int TILE = 0xFF15151B;
-    private static final int TILE_EDGE = 0x12FFFFFF;
-    private static final int HOVER = 0x14FFFFFF;
-    private static final int ROW_BG = 0x09FFFFFF;
-    private static final int TEXT = 0xEDEDF2;
-    private static final int TEXT_2 = 0xA3A3B2;
-    private static final int TEXT_3 = 0x6C6C7C;
-    private static final int ACCENT = 0xFFFF4D5E;
-    private static final int PURPLE = 0xFFA99DFF;
-    private static final int PURPLE_TINT = 0x29A99DFF;
-    private static final int INK = 0x0C0A18;
-    private static final int SWITCH_OFF = 0xFF2E2E38;
+    private static final int GLASS = 0xF2000000 | Theme.PANEL;
+    private static final int EDGE = Theme.over(0x1C);
+    private static final int SPLIT = Theme.over(0x12);
+    private static final int TILE = Theme.opaque(Theme.TILE);
+    private static final int TILE_EDGE = Theme.over(0x12);
+    private static final int HOVER = Theme.over(0x14);
+    private static final int ROW_BG = Theme.over(0x09);
+    private static final int TEXT = Theme.TEXT;
+    private static final int TEXT_2 = Theme.TEXT_2;
+    private static final int TEXT_3 = Theme.TEXT_3;
+    private static final int ACCENT = Theme.opaque(Theme.ACCENT);
+    private static final int PURPLE = Theme.opaque(Theme.PRESET);
+    private static final int PURPLE_TINT = 0x29000000 | Theme.PRESET;
+    private static final int INK = Theme.INK;
+    private static final int SWITCH_OFF = Theme.opaque(Theme.SWITCH_OFF);
 
     private static final int RAIL_W = 92;
     private static final int CAT_ROW = 15;
@@ -304,7 +304,7 @@ public class ClientScreen extends GuiScreen {
         if (!panelOpen) {
             // HUD editing: a button to bring the panel back, and how dragging works
             int bx = reopenX();
-            round(bx, 6, 60, 16, 3, in(mouseX, mouseY, bx, 6, 60, 16) ? 0xFFFF6B79 : ACCENT);
+            round(bx, 6, 60, 16, 3, in(mouseX, mouseY, bx, 6, 60, 16) ? Theme.opaque(Theme.ACCENT_HI) : ACCENT);
             bold.draw("Mods", bx + (60 - bold.width("Mods")) / 2, 11, INK);
             f.drawShadowed(HUD_HINT, (width - f.width(HUD_HINT)) / 2, height - 11, TEXT_2);
             return;
@@ -352,7 +352,7 @@ public class ClientScreen extends GuiScreen {
             Gui.drawRect(x + w, y, x + w + 1, y + h, border);
             if (hover) {
                 String label = m.enabled ? m.name : m.name + " (off)";
-                fontRendererObj.drawStringWithShadow(label, x, y < 12 ? y + h + 3 : y - 10, 0xFF4D5E);
+                fontRendererObj.drawStringWithShadow(label, x, y < 12 ? y + h + 3 : y - 10, Theme.ACCENT_TEXT);
             }
         }
     }
@@ -377,7 +377,7 @@ public class ClientScreen extends GuiScreen {
         // Name: "Client" in white, "M" in the accent colour
         int lx = sx + 10;
         logo.drawShadowed("Client", lx, sy + 11, TEXT);
-        logo.drawShadowed("M", lx + logo.width("Client"), sy + 11, 0xFF4D5E);
+        logo.drawShadowed("M", lx + logo.width("Client"), sy + 11, Theme.ACCENT_TEXT);
 
         Category[] cats = railCategories();
         int x = sx + 6;
@@ -408,7 +408,14 @@ public class ClientScreen extends GuiScreen {
         int w = Math.min(120, mw / 2);
         int x = mx + mw - w;
         int y = sy + 10;
-        outlined(x, y, w, 15, 3, searchFocus ? PURPLE : 0x30FFFFFF, searchFocus ? 0xFF1C1C24 : 0xFF17171D);
+        outlined(
+            x,
+            y,
+            w,
+            15,
+            3,
+            searchFocus ? PURPLE : Theme.over(0x30),
+            searchFocus ? Theme.opaque(Theme.TILE_HI) : Theme.opaque(Theme.FIELD));
         boolean blink = searchFocus && (System.currentTimeMillis() / 500) % 2 == 0;
         if (search.isEmpty() && !searchFocus) text("Search mods...", x + 7, y + 4, TEXT_3);
         else text(f.trim(search, w - 16) + (blink ? "_" : ""), x + 7, y + 4, TEXT);
@@ -437,14 +444,21 @@ public class ClientScreen extends GuiScreen {
             if (y + TILE_H < gridY || y > gridY + gridH) continue;
             boolean hover = inGrid && in(mouseX, mouseY, x, y, tileW, TILE_H);
             boolean sel = m == selected;
-            outlined(x, y, tileW, TILE_H, 3, sel ? PURPLE : hover ? 0x30FFFFFF : TILE_EDGE, hover ? 0xFF1C1C24 : TILE);
+            outlined(
+                x,
+                y,
+                tileW,
+                TILE_H,
+                3,
+                sel ? PURPLE : hover ? Theme.over(0x30) : TILE_EDGE,
+                hover ? Theme.opaque(Theme.TILE_HI) : TILE);
             bold.draw(bold.trim(m.name, tileW - 14), x + 7, y + 7, TEXT);
             String d = m.description();
             if (d != null) text(f.trim(d, tileW - 14), x + 7, y + 18, TEXT_3);
             if (m.toggleable()) toggle(x + 7, y + TILE_H - 15, m.enabled);
             else text("Open", x + 7, y + TILE_H - 14, PURPLE);
             boolean gearHover = hover && mouseX >= x + tileW - 18 && mouseY >= y + TILE_H - 18;
-            gear(x + tileW - 15, y + TILE_H - 14, gearHover ? 0xFFEDEDF2 : 0xFF6C6C7C);
+            gear(x + tileW - 15, y + TILE_H - 14, gearHover ? Theme.opaque(Theme.TEXT) : Theme.opaque(Theme.TEXT_3));
         }
         GL11.glDisable(GL11.GL_SCISSOR_TEST);
         scrollbar(sx + sw - 5, gridY, gridH, gridContent(), gridScroll);
@@ -454,7 +468,7 @@ public class ClientScreen extends GuiScreen {
         int right = mx + mw;
         // Back to the tiles
         boolean backHover = in(mouseX, mouseY, mx, sy + 9, 14, 16);
-        outlined(mx, sy + 9, 14, 16, 3, backHover ? PURPLE : TILE_EDGE, 0xFF121217);
+        outlined(mx, sy + 9, 14, 16, 3, backHover ? PURPLE : TILE_EDGE, Theme.opaque(Theme.FIELD));
         text("<", mx + 5, sy + 13, backHover ? TEXT : TEXT_2);
         big.draw(selected.name, mx + 22, sy + 12, TEXT);
         if (selected.toggleable()) toggle(right - 20, sy + 13, selected.enabled);
@@ -533,7 +547,14 @@ public class ClientScreen extends GuiScreen {
             boolean on = presets[i] == PerformancePreset.last;
             boolean hover = in(mouseX, mouseY, mx, y, mw, 18);
             if (on) round(mx, y, mw, 18, 3, PURPLE);
-            else outlined(mx, y, mw, 18, 3, hover ? 0x30FFFFFF : TILE_EDGE, hover ? 0xFF1C1C24 : TILE);
+            else outlined(
+                mx,
+                y,
+                mw,
+                18,
+                3,
+                hover ? Theme.over(0x30) : TILE_EDGE,
+                hover ? Theme.opaque(Theme.TILE_HI) : TILE);
             bold.draw(presets[i].label, mx + 9, y + 6, on ? INK : TEXT);
         }
     }

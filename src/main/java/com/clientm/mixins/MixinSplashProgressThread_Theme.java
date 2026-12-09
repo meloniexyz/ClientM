@@ -15,6 +15,8 @@ import org.spongepowered.asm.mixin.injection.ModifyArg;
 import org.spongepowered.asm.mixin.injection.ModifyVariable;
 import org.spongepowered.asm.mixin.injection.callback.CallbackInfo;
 
+import com.clientm.gui.Theme;
+
 /**
  * Forge multiplies the two pictures on its loading screen by the background colour, which suits a white screen and
  * turns everything invisible on a black one. The two pictures are drawn in their own colours instead.
@@ -40,7 +42,7 @@ public abstract class MixinSplashProgressThread_Theme {
     /** Angelica's memory bar fills in green, then yellow; on the ClientM screen it uses the accent colour. */
     @ModifyVariable(method = "setColor", at = @At("HEAD"), argsOnly = true, require = 0)
     private int clientm$memoryBarInAccent(int colour) {
-        return colour == 0x78CB34 || colour == 0xE6E84A ? 0xFF4D5E : colour;
+        return colour == 0x78CB34 || colour == 0xE6E84A ? Theme.ACCENT : colour;
     }
 
     @Inject(method = "run", at = @At(value = "INVOKE", target = "Lorg/lwjgl/opengl/Display;update()V"), require = 0)

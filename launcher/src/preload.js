@@ -17,6 +17,8 @@ contextBridge.exposeInMainWorld('launcher', {
   openUrl: (url) => ipcRenderer.invoke('open-url', url),
   updateState: () => ipcRenderer.invoke('update-state'),
   installUpdate: () => ipcRenderer.invoke('update-install'),
+  minimize: () => ipcRenderer.invoke('window-minimize'),
+  close: () => ipcRenderer.invoke('window-close'),
   on: (channel, fn) => {
     if (['login-code', 'progress', 'game-exit', 'update', 'accounts'].includes(channel)) ipcRenderer.on(channel, (e, data) => fn(data));
   },

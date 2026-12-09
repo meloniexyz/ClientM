@@ -1,0 +1,373 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta http-equiv="Content-Security-Policy" content="default-src 'self'; style-src 'self' 'unsafe-inline'; img-src 'self' data:">
+<title>ClientM</title>
+<!-- A design being tried out: the launcher in a blocky, pixel-game style with eight themes.
+     Open it with CLIENTM_UI=craft.html. Same element ids as index.html, so app.js drives both. -->
+<style>
+  @font-face { font-family: 'Outfit'; font-weight: 400 700; src: url(fonts/Outfit-latin-1.woff2) format('woff2'); }
+  @font-face { font-family: 'Pixelify Sans'; font-weight: 400 700; src: url(fonts/PixelifySans-latin-3.woff2) format('woff2'); }
+
+  /* ---- themes: surfaces, text, "wood" (borders and secondary buttons), accent */
+  /* ClientM: the launcher's own black, red accent and a purple glow. The default. */
+  :root, html[data-theme="clientm"] { color-scheme: dark;
+    --dark: #000; --dark-1: #050507; --dark-2: #0B0B0F; --dark-3: #15151B; --shade-rgb: 0,0,0; --surface-rgb: 17,17,22; --fg-rgb: 237,237,242;
+    --wood-rgb: 120,120,140; --wood-d-rgb: 44,44,58; --btn2-top: #2C2C38; --btn2-bot: #1F1F29; --btn2-border: #0E0E14; --btn2-fg: #EDEDF2;
+    --accent-rgb: 255,77,94; --accent: #FF4D5E; --accent-l: #FF7B88; --accent-d: #D93446; --accent-dd: #A32232; --accent-edge: #5E101B;
+    --accent-text: #FF6B79; --wood-text: #A3A3B2; --danger-text: #FF8E6E; --glow-a: 169,157,255; --floor: .5; }
+  html[data-theme="oak"] { color-scheme: dark;
+    --dark: #0F0A04; --dark-1: #1A1008; --dark-2: #231608; --dark-3: #2A1C0A; --shade-rgb: 8,5,2; --surface-rgb: 26,16,8; --fg-rgb: 245,237,216;
+    --wood-rgb: 120,88,40; --wood-d-rgb: 74,53,16; --btn2-top: #8A6532; --btn2-bot: #6E4E24; --btn2-border: #3E2C0E; --btn2-fg: #F5EDD8;
+    --accent-rgb: 93,184,42; --accent: #5DB82A; --accent-l: #7ED44A; --accent-d: #3D8A16; --accent-dd: #2A6010; --accent-edge: #1E4A0A;
+    --accent-text: #7ED44A; --wood-text: #A8845A; --danger-text: #E08A6A; --glow-a: 214,140,52; --floor: .5; }
+  html[data-theme="deepslate"] { color-scheme: dark;
+    --dark: #0A0C0F; --dark-1: #12151A; --dark-2: #181C22; --dark-3: #20252D; --shade-rgb: 6,8,11; --surface-rgb: 22,26,32; --fg-rgb: 228,234,240;
+    --wood-rgb: 98,110,126; --wood-d-rgb: 46,52,62; --btn2-top: #5C6878; --btn2-bot: #46505E; --btn2-border: #252B34; --btn2-fg: #E4EAF0;
+    --accent-rgb: 79,209,217; --accent: #4FD1D9; --accent-l: #8BE7EC; --accent-d: #2BA3AB; --accent-dd: #1D777D; --accent-edge: #11494D;
+    --accent-text: #7FE0E6; --wood-text: #9DAABB; --danger-text: #F0907A; --glow-a: 110,150,210; }
+  html[data-theme="nether"] { color-scheme: dark;
+    --dark: #110404; --dark-1: #1A0706; --dark-2: #220A08; --dark-3: #2C0F0C; --shade-rgb: 12,3,3; --surface-rgb: 34,11,9; --fg-rgb: 250,232,222;
+    --wood-rgb: 156,52,40; --wood-d-rgb: 84,22,16; --btn2-top: #8E3426; --btn2-bot: #6C261C; --btn2-border: #3A0E08; --btn2-fg: #FAE8DE;
+    --accent-rgb: 240,160,48; --accent: #F0A030; --accent-l: #FFC45C; --accent-d: #C47A14; --accent-dd: #8E540A; --accent-edge: #5C3604;
+    --accent-text: #FFC45C; --wood-text: #D4806A; --danger-text: #FF8E6E; --glow-a: 255,96,24; }
+  html[data-theme="end"] { color-scheme: dark;
+    --dark: #060707; --dark-1: #0B0D0C; --dark-2: #101311; --dark-3: #161A17; --shade-rgb: 4,5,5; --surface-rgb: 16,19,17; --fg-rgb: 238,238,214;
+    --wood-rgb: 150,152,106; --wood-d-rgb: 64,66,44; --btn2-top: #7E8058; --btn2-bot: #626444; --btn2-border: #33341F; --btn2-fg: #F4F4DE;
+    --accent-rgb: 63,192,143; --accent: #3FC08F; --accent-l: #72DDB2; --accent-d: #26946A; --accent-dd: #1A6A4C; --accent-edge: #0F4430;
+    --accent-text: #72DDB2; --wood-text: #C4C690; --danger-text: #F0907A; --glow-a: 219,222,158; }
+  html[data-theme="ocean"] { color-scheme: dark;
+    --dark: #031018; --dark-1: #061822; --dark-2: #09202C; --dark-3: #0D2936; --shade-rgb: 2,9,14; --surface-rgb: 8,28,38; --fg-rgb: 224,242,246;
+    --wood-rgb: 52,112,130; --wood-d-rgb: 18,52,62; --btn2-top: #2F6A7C; --btn2-bot: #22525F; --btn2-border: #0E2C35; --btn2-fg: #E0F2F6;
+    --accent-rgb: 76,201,176; --accent: #4CC9B0; --accent-l: #80E2CF; --accent-d: #2E9C86; --accent-dd: #1F7262; --accent-edge: #124A40;
+    --accent-text: #80E2CF; --wood-text: #86C0CE; --danger-text: #F59482; --glow-a: 130,210,235; }
+  html[data-theme="cherry"] { color-scheme: dark;
+    --dark: #140A0D; --dark-1: #1D0F14; --dark-2: #25141A; --dark-3: #2F1A21; --shade-rgb: 11,5,7; --surface-rgb: 33,17,23; --fg-rgb: 250,236,240;
+    --wood-rgb: 146,86,100; --wood-d-rgb: 76,38,48; --btn2-top: #8A4E5C; --btn2-bot: #6C3C48; --btn2-border: #3A1C24; --btn2-fg: #FAECF0;
+    --accent-rgb: 242,155,184; --accent: #F29BB8; --accent-l: #FFBFD3; --accent-d: #CB7393; --accent-dd: #9A4E6A; --accent-edge: #6A3248;
+    --accent-text: #FFB3CB; --wood-text: #D6A0AE; --danger-text: #FF9078; --glow-a: 242,155,184; }
+  html[data-theme="birch"] { color-scheme: light;
+    --dark: #EAE0C8; --dark-1: #F7F1E3; --dark-2: #EEE4CC; --dark-3: #E3D6B6; --shade-rgb: 255,252,244; --surface-rgb: 255,253,247; --fg-rgb: 38,27,12;
+    --wood-rgb: 128,94,50; --wood-d-rgb: 190,160,112; --btn2-top: #ECD8AE; --btn2-bot: #D8BC88; --btn2-border: #9E7A48; --btn2-fg: #2E200C;
+    --accent-rgb: 75,162,28; --accent: #4BA21C; --accent-l: #66BA34; --accent-d: #3A8214; --accent-dd: #2C6410; --accent-edge: #1F4A0A;
+    --accent-text: #2E7410; --wood-text: #6E4E24; --danger-text: #B0361C; --glow-a: 255,214,140; --floor: .68; }
+  html[data-theme="taiga"] { color-scheme: light;
+    --dark: #DDE5EB; --dark-1: #F2F6F9; --dark-2: #E6EDF2; --dark-3: #D8E1E8; --shade-rgb: 252,254,255; --surface-rgb: 255,255,255; --fg-rgb: 20,32,42;
+    --wood-rgb: 74,98,114; --wood-d-rgb: 168,186,200; --btn2-top: #DCE6EE; --btn2-bot: #C4D2DE; --btn2-border: #7E96A8; --btn2-fg: #14202A;
+    --accent-rgb: 46,139,87; --accent: #2E8B57; --accent-l: #46A56E; --accent-d: #227048; --accent-dd: #185638; --accent-edge: #0F3A26;
+    --accent-text: #1D6A40; --wood-text: #3E5868; --danger-text: #B23A2A; --glow-a: 176,214,242; --floor: .68; }
+  :root {
+    --spring: cubic-bezier(.34, 1.56, .64, 1); --ease-out: cubic-bezier(.22, 1, .36, 1);
+    --px: 'Pixelify Sans', 'Outfit', sans-serif;
+    --fg: rgb(var(--fg-rgb)); --fg2: rgba(var(--fg-rgb), max(.66, var(--floor))); --fg3: rgba(var(--fg-rgb), max(.5, var(--floor)));
+    /* plank lines over every surface, and two soft glows behind the content */
+    --pattern: repeating-linear-gradient(0deg, transparent 0 31px, rgba(var(--wood-rgb), .08) 31px 32px), repeating-linear-gradient(90deg, transparent 0 95px, rgba(var(--wood-rgb), .05) 95px 96px);
+    --ambient: radial-gradient(ellipse 80% 55% at 80% 6%, rgba(var(--glow-a), .13) 0%, transparent 62%), radial-gradient(ellipse 55% 45% at 8% 96%, rgba(var(--accent-rgb), .08) 0%, transparent 58%);
+  }
+
+  * { box-sizing: border-box; margin: 0; padding: 0; }
+  html, body { height: 100%; }
+  body { background: var(--dark); color: var(--fg); font: 14px/1.45 'Outfit', 'Segoe UI', system-ui, sans-serif; display: flex; flex-direction: column; user-select: none; overflow: hidden; }
+  button { font: inherit; color: inherit; border: 0; cursor: pointer; border-radius: 0; }
+  button:disabled { cursor: default; }
+  button:focus-visible { outline: 2px solid var(--accent-l); outline-offset: 2px; }
+  [hidden] { display: none !important; }
+
+  /* ---- motion */
+  @keyframes riseIn { from { opacity: 0; transform: translateY(10px); } }
+  @keyframes heroIn { from { opacity: 0; transform: translateY(10px) scale(.99); } }
+  @keyframes shake { 10%, 90% { transform: translateX(-1px); } 20%, 80% { transform: translateX(2px); } 30%, 50%, 70% { transform: translateX(-4px); } 40%, 60% { transform: translateX(4px); } }
+  @keyframes playShine { 0% { background-position: 130% 0; } 18%, 100% { background-position: -130% 0; } }
+  @keyframes playGlow { 0%, 100% { opacity: 0; } 50% { opacity: .55; } }
+  @keyframes barShine { from { left: -60%; } to { left: 130%; } }
+  @keyframes pulse { 0% { transform: scale(1); opacity: .6; } 70%, 100% { transform: scale(2.6); opacity: 0; } }
+  body.intro .side > *, body.intro .main > * { animation: riseIn .42s var(--ease-out) backwards; animation-delay: calc(var(--i, 0) * 45ms); }
+  body.intro .main > h2 { animation-name: heroIn; animation-duration: .5s; }
+  body.intro .playbar { animation: riseIn .5s var(--ease-out) .3s backwards; }
+  html.theme-switching *, html.theme-switching *::before, html.theme-switching *::after { transition: none !important; }
+  ::view-transition-old(root), ::view-transition-new(root) { animation-duration: .38s; animation-timing-function: var(--ease-out); }
+  @media (prefers-reduced-motion: reduce) { *, *::before, *::after { animation: none !important; transition: none !important; } }
+
+  /* ---- frame: a pixel strip of the accent colour on top, sidebar, content, play bar */
+  .strip { height: 5px; flex: none; background: linear-gradient(180deg, var(--accent-l) 0 1px, var(--accent) 1px 2px, var(--accent-d) 2px 3px, transparent 3px 4px, rgba(var(--accent-rgb), .28) 4px 5px); }
+  .frame { flex: 1; display: grid; grid-template-columns: 214px 1fr; min-height: 0; }
+
+  .side { background: var(--pattern), var(--dark-2); border-right: 1px solid rgba(var(--wood-rgb), .22); padding: 12px; display: flex; flex-direction: column; gap: 10px; min-height: 0; }
+  .logo { background: radial-gradient(ellipse 80% 90% at 50% 40%, rgba(var(--accent-rgb), .12) 0%, transparent 70%), rgba(var(--wood-rgb), .14); border: 1px solid rgba(var(--wood-rgb), .35); border-bottom: 3px solid rgba(var(--wood-d-rgb), .9); box-shadow: 0 4px 0 rgba(var(--shade-rgb), .9); padding: 6px 12px 7px; line-height: 1.1; transition: transform .07s var(--spring), box-shadow .07s; }
+  .logo:active { transform: translateY(3px); box-shadow: 0 1px 0 rgba(var(--shade-rgb), .9); }
+  /* The wordmark stays in the plain bold face: the pixel font's capital C reads as an O at this size. */
+  .logo b { display: block; font: 700 27px/1.05 'Outfit', sans-serif; letter-spacing: -.02em; }
+  .logo em { color: var(--accent-text); font-style: normal; }
+  .tag { font-size: 10.5px; font-weight: 600; letter-spacing: .14em; text-transform: uppercase; color: var(--accent-text); }
+  .card { background: rgba(var(--wood-rgb), .08); border: 1px solid rgba(var(--wood-rgb), .2); padding: 9px 12px; margin-top: 4px; }
+  .card small { display: block; font-size: 10.5px; font-weight: 600; letter-spacing: .12em; color: var(--wood-text); margin-bottom: 5px; }
+  .card b { display: block; font: 600 16px/1.2 var(--px); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+  .acc { display: flex; align-items: center; gap: 10px; }
+  .acc > div { min-width: 0; }
+  .face { width: 36px; height: 36px; border: 2px solid rgba(var(--wood-rgb), .35); background: var(--dark-3); image-rendering: pixelated; flex: none; transition: transform .2s var(--spring); }
+  .card:hover .face { transform: scale(1.08) rotate(-3deg); }
+  .face.sm { width: 26px; height: 26px; }
+  .link { background: none; color: var(--fg2); font-size: 12px; margin-top: 8px; padding: 0; transition: color .15s; }
+  .link:hover { color: var(--accent-text); }
+  .label { font-size: 10.5px; font-weight: 600; letter-spacing: .12em; text-transform: uppercase; color: var(--fg3); padding: 4px 12px 0; }
+  .sp { flex: 1; }
+  /* sidebar entries: a pixel that lights up, and a bar on the left */
+  .side .ghost { background: none; display: flex; align-items: center; gap: 11px; padding: 7px 12px; margin-top: -9px; text-align: left; color: var(--fg2); font-size: 14px; font-weight: 500; border-left: 2px solid transparent; transition: background .15s, color .15s, border-color .15s; }
+  .side .ghost::before { content: ''; width: 8px; height: 8px; background: var(--wood-text); opacity: .7; flex: none; transition: transform .25s var(--spring), background .2s, opacity .2s; }
+  .side .ghost:hover { background: rgba(var(--wood-rgb), .12); color: var(--fg); border-left-color: var(--accent); }
+  .side .ghost:hover::before { transform: translateY(-1px) scale(1.3) rotate(45deg); background: var(--accent); opacity: 1; }
+  .side .ghost:active { background: rgba(var(--accent-rgb), .12); }
+  .side .ghost.update { color: var(--accent-text); font-weight: 600; }
+  .side #themesBtn { margin: 0 0 -4px; }
+  .ver { color: var(--fg3); font-size: 11px; padding: 6px 12px 0; border-top: 1px solid rgba(var(--wood-rgb), .15); }
+
+  .content { display: flex; flex-direction: column; min-width: 0; min-height: 0; background: var(--ambient), var(--pattern), var(--dark-1); }
+  .main { flex: 1; padding: 16px 22px 0; display: flex; flex-direction: column; min-height: 0; overflow: hidden; }
+  h2 { font: 700 27px/1.15 var(--px); }
+  .sub { color: var(--fg3); font-size: 13px; margin-bottom: 12px; }
+  .facts { display: grid; grid-template-columns: 1fr 1fr; gap: 8px; }
+  .fact { background: rgba(var(--surface-rgb), .62); border: 1px solid rgba(var(--wood-rgb), .24); border-bottom: 2px solid rgba(var(--wood-d-rgb), .8); padding: 7px 12px; transition: transform .16s var(--spring), border-color .15s, background .15s; }
+  .fact:hover { transform: translateY(-2px); border-color: rgba(var(--accent-rgb), .45); background: rgba(var(--surface-rgb), .9); }
+  .fact small { display: block; font-size: 10.5px; font-weight: 600; letter-spacing: .1em; text-transform: uppercase; color: var(--wood-text); }
+  .heap { display: flex; gap: 6px; margin-top: 10px; align-items: center; font-size: 10.5px; font-weight: 600; letter-spacing: .1em; text-transform: uppercase; color: var(--wood-text); }
+  .heap.versions { margin: 0 0 10px; }
+  .heap.versions span { display: flex; gap: 6px; }
+  .heap > :first-child { margin-left: 4px; }
+  .chip { background: rgba(var(--surface-rgb), .6); border: 1px solid rgba(var(--wood-rgb), .3); border-bottom: 2px solid rgba(var(--wood-d-rgb), .85); color: var(--fg2); padding: 3px 12px 4px; font-size: 12.5px; font-weight: 500; letter-spacing: 0; text-transform: none; transition: transform .14s var(--spring), background .18s, color .18s, border-color .18s; }
+  .chip:hover:not(:disabled):not(.on) { color: var(--fg); border-color: rgba(var(--accent-rgb), .5); transform: translateY(-1px); }
+  .chip:active:not(:disabled) { transform: translateY(1px); }
+  .chip.on { background: var(--accent-d); border-color: var(--accent-edge); color: #fff; font-weight: 600; box-shadow: inset 0 1px 0 var(--accent); text-shadow: 1px 1px 0 rgba(0, 0, 0, .35); }
+  .heap .note { color: var(--fg3); font-size: 12px; font-weight: 400; letter-spacing: 0; text-transform: none; margin-left: 4px; }
+  .heap .link { margin: 0 0 0 4px; font-weight: 500; letter-spacing: 0; text-transform: none; }
+
+  /* ---- play bar */
+  .playbar { height: 70px; flex: none; position: relative; background: rgba(var(--shade-rgb), .9); border-top: 1px solid rgba(var(--wood-rgb), .25); display: flex; align-items: center; gap: 14px; padding: 0 18px 0 22px; }
+  .playbar::before { content: ''; position: absolute; left: 0; right: 0; top: -1px; height: 1px; background: linear-gradient(90deg, transparent, rgba(var(--accent-rgb), .55) 50%, transparent); }
+  .prog { flex: 1; min-width: 0; display: flex; flex-direction: column; gap: 6px; }
+  .statusrow { display: flex; align-items: center; gap: 8px; min-height: 18px; }
+  .dot { width: 7px; height: 7px; background: var(--accent); flex: none; position: relative; }
+  .dot::after { content: ''; position: absolute; inset: 0; background: var(--accent); animation: pulse 2s var(--ease-out) infinite; }
+  .status { color: var(--fg2); font-size: 12px; line-height: 1.3; max-height: 32px; overflow: hidden; }
+  .status:empty::before { content: 'Ready'; }
+  .status.err { color: var(--danger-text); }
+  .status.shake { animation: shake .35s cubic-bezier(.36, .07, .19, .97); }
+  .bar { height: 8px; background: rgba(var(--wood-rgb), .18); border: 1px solid rgba(var(--wood-rgb), .3); overflow: hidden; }
+  .bar i { display: block; height: 100%; width: 0; background: linear-gradient(90deg, var(--accent-d), var(--accent) 60%, var(--accent-l)); box-shadow: 0 0 10px rgba(var(--accent-rgb), .5); transition: width .3s var(--ease-out); position: relative; overflow: hidden; }
+  .bar i::after { content: ''; position: absolute; top: 0; left: -60%; width: 40%; height: 100%; background: linear-gradient(90deg, transparent, #fff5, transparent); animation: barShine 2s ease-in-out infinite; }
+  /* wooden secondary button */
+  .test, .dialog .ghost, .tool { background: linear-gradient(180deg, var(--btn2-top), var(--btn2-bot)); border: 2px solid var(--btn2-border); color: var(--btn2-fg); font-size: 12.5px; font-weight: 600; padding: 7px 13px; box-shadow: inset 0 1px 0 rgba(255, 255, 255, .18), inset 0 -2px 0 rgba(0, 0, 0, .18), 0 3px 0 rgba(0, 0, 0, .4); transition: transform .12s var(--spring), box-shadow .12s, filter .15s; }
+  .test:hover:not(:disabled), .dialog .ghost:hover, .tool:hover { transform: translateY(-1px); filter: brightness(1.1); }
+  .test:active:not(:disabled), .dialog .ghost:active, .tool:active { transform: translateY(2px); box-shadow: inset 0 2px 0 rgba(0, 0, 0, .25), 0 1px 0 rgba(0, 0, 0, .4); }
+  .test:disabled { opacity: .5; }
+  /* the big green-button look, in the theme's accent */
+  .play, .primary { background: var(--accent-d); border: 2px solid var(--accent-edge); color: #fff; font-family: var(--px); font-weight: 700; text-transform: uppercase; text-shadow: 1px 1px 0 rgba(0, 0, 0, .35); box-shadow: inset 0 2px 0 var(--accent), inset 0 -4px 0 var(--accent-dd), 0 3px 0 rgba(0, 0, 0, .5); transition: transform .1s var(--spring), box-shadow .1s, filter .15s; }
+  .play { font-size: 25px; line-height: 1.1; padding: 11px 46px 13px; position: relative; isolation: isolate; flex: none; }
+  .play:not(:disabled) { background: linear-gradient(100deg, transparent 42%, #ffffff47 50%, transparent 58%) 130% 0 / 250% 100% no-repeat, var(--accent-d); animation: playShine 6s cubic-bezier(.4, 0, .2, 1) 1.5s infinite; }
+  .play:not(:disabled)::before { content: ''; position: absolute; inset: -9px; z-index: -1; pointer-events: none; background: radial-gradient(closest-side, rgba(var(--accent-rgb), .6), transparent); opacity: 0; animation: playGlow 3.2s ease-in-out infinite; }
+  .play:hover:not(:disabled), .primary:hover { transform: translateY(-2px); filter: brightness(1.08); box-shadow: inset 0 2px 0 var(--accent-l), inset 0 -4px 0 var(--accent-dd), 0 5px 0 rgba(0, 0, 0, .5), 0 8px 22px rgba(var(--accent-rgb), .35); }
+  .play:active:not(:disabled), .primary:active { transform: translateY(2px); box-shadow: inset 0 4px 0 var(--accent-dd), 0 1px 0 rgba(0, 0, 0, .5); }
+  .play:disabled { filter: saturate(.3) brightness(.75); color: rgba(255, 255, 255, .5); text-shadow: none; }
+  .primary { font-size: 16px; padding: 6px 16px 8px; }
+
+  /* top right: mute, minimise, close. The window has no title bar: it is dragged by the strip, logo and heading. */
+  .strip, .logo, .main h2, .main .sub { -webkit-app-region: drag; }
+  .tools { position: fixed; top: 19px; right: 22px; display: flex; gap: 8px; -webkit-app-region: no-drag; }
+  .tool.close:hover { background: linear-gradient(180deg, #d9443f, #a82a26); border-color: #5e1210; color: #fff; }
+  .tool { width: 32px; height: 32px; padding: 0; display: grid; place-items: center; }
+  .tool svg { width: 16px; height: 16px; }
+  .tool .off, .tool[aria-pressed="true"] .on { display: none; }
+  .tool[aria-pressed="true"] .off { display: block; }
+  .tool[aria-pressed="true"] { filter: saturate(.4) brightness(.8); }
+
+  /* ---- dialogs */
+  .overlay { position: fixed; inset: 0; background: rgba(0, 0, 0, .62); display: flex; align-items: center; justify-content: center; opacity: 0; visibility: hidden; transition: opacity .14s ease-in, visibility 0s .14s; }
+  .overlay.show { opacity: 1; visibility: visible; transition: opacity .16s ease-out; }
+  .dialog { background: var(--pattern), var(--dark-2); border: 1px solid rgba(var(--wood-rgb), .45); border-bottom: 3px solid rgba(var(--wood-d-rgb), .95); box-shadow: 0 14px 36px rgba(0, 0, 0, .45); padding: 18px 22px 20px; width: 440px; transform: translateY(10px) scale(.98); transition: transform .14s ease-in; }
+  .dialog.wide { width: 620px; }
+  .overlay.show .dialog { transform: none; transition: transform .26s var(--spring); }
+  .dialog h3 { font: 700 21px/1.2 var(--px); margin-bottom: 6px; padding-bottom: 6px; border-bottom: 1px solid rgba(var(--wood-rgb), .2); color: var(--wood-text); }
+  .dialog p { color: var(--fg2); font-size: 13px; margin-bottom: 12px; }
+  .code { font: 700 32px var(--px); letter-spacing: .12em; text-align: center; background: rgba(var(--shade-rgb), .6); border: 1px solid rgba(var(--wood-rgb), .3); padding: 10px; margin-bottom: 14px; user-select: text; }
+  .rowbtn { display: flex; gap: 8px; justify-content: flex-end; align-items: center; }
+  input { width: 100%; background: rgba(var(--shade-rgb), .6); border: 1px solid rgba(var(--wood-rgb), .35); padding: 9px 12px; color: var(--fg); font: 13px Consolas, monospace; margin-bottom: 12px; outline: none; border-radius: 0; transition: border-color .15s, box-shadow .2s; }
+  input:focus { border-color: var(--accent); box-shadow: 0 0 0 3px rgba(var(--accent-rgb), .15); }
+  .dialog p.pwerr { color: var(--danger-text); min-height: 0; margin: -4px 0 10px; }
+  .dialog p.pwerr:empty { display: none; }
+  .acclist { max-height: 230px; overflow-y: auto; margin-bottom: 14px; }
+  .accrow { display: flex; align-items: center; gap: 10px; padding: 7px 10px; background: rgba(var(--wood-rgb), .1); border: 1px solid rgba(var(--wood-rgb), .2); margin-bottom: 6px; }
+  .overlay.show .accrow { animation: riseIn .32s var(--ease-out) backwards; animation-delay: calc(var(--i, 0) * 35ms); }
+  .accrow.on { border-color: var(--accent); background: rgba(var(--accent-rgb), .08); }
+  .accrow b { flex: 1; font: 600 15px var(--px); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+  .accrow .use { background: none; color: var(--fg2); font-size: 12px; padding: 2px 6px; }
+  .accrow .use:hover, .accrow .x:hover { color: var(--accent-text); }
+  .accrow .tagon { color: var(--accent-text); font-size: 10.5px; font-weight: 700; letter-spacing: .08em; }
+  .accrow .x { background: none; color: var(--fg3); font-size: 16px; padding: 0 4px; line-height: 1; }
+  .exportlist { display: flex; flex-direction: column; gap: 4px; max-height: 180px; overflow-y: auto; margin-bottom: 12px; }
+  .exportlist:empty { display: none; }
+  .exportlist label { display: flex; align-items: center; gap: 8px; padding: 6px 10px; background: rgba(var(--wood-rgb), .1); border: 1px solid rgba(var(--wood-rgb), .2); font-size: 13px; cursor: pointer; }
+  .exportlist input { width: auto; margin: 0; accent-color: var(--accent); }
+  .exportlist img { width: 16px; height: 16px; image-rendering: pixelated; }
+
+  /* ---- theme picker */
+  .theme-grid { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 8px; margin: 12px 0 16px; }
+  .theme-card { position: relative; text-align: left; padding: 0 0 8px; overflow: hidden; background: rgba(var(--surface-rgb), .7); color: var(--fg); border: 1px solid rgba(var(--wood-rgb), .3); border-bottom: 3px solid rgba(var(--wood-d-rgb), .9); transition: transform .16s var(--spring), border-color .15s; }
+  .overlay.show .theme-card { animation: riseIn .4s var(--ease-out) backwards; animation-delay: calc(var(--i, 0) * 40ms); }
+  .theme-card:hover { transform: translateY(-2px); border-color: rgba(var(--wood-rgb), .65); }
+  .theme-card:active { transform: translateY(1px); }
+  .theme-card.on { border-color: var(--accent); border-bottom-color: var(--accent-dd); }
+  .theme-swatch { display: grid; grid-template-columns: 2fr 1fr 1fr; height: 38px; margin-bottom: 7px; }
+  .theme-swatch span:first-child { box-shadow: inset 0 -6px 0 rgba(0, 0, 0, .12); }
+  .theme-card b { display: block; font: 600 17px/1.2 var(--px); padding: 0 9px; }
+  .theme-card small { display: block; font-size: 11px; line-height: 1.35; color: var(--fg3); padding: 1px 9px 0; }
+  .theme-card i { position: absolute; top: 6px; right: 6px; width: 18px; height: 18px; display: grid; place-items: center; background: var(--accent); color: #fff; font: 700 12px/1 'Outfit', sans-serif; opacity: 0; transform: scale(.6); transition: opacity .18s, transform .22s var(--spring); }
+  .theme-card.on i { opacity: 1; transform: none; }
+  .theme-card em { position: absolute; top: 6px; left: 6px; font: 700 10px/1 'Outfit', sans-serif; letter-spacing: .08em; text-transform: uppercase; color: #3a0f1e; background: #f29bb8; padding: 3px 6px; }
+</style>
+<script src="craft-theme.js"></script>
+</head>
+<body class="intro">
+  <div class="strip"></div>
+  <div class="frame">
+    <div class="side">
+      <div class="logo">
+        <b>Client<em>M</em></b>
+        <span class="tag" id="mcTag">Minecraft 1.7.10</span>
+      </div>
+      <div class="card">
+        <small>ACCOUNT</small>
+        <div class="acc">
+          <img class="face" id="accFace" alt="">
+          <div><b id="accName">Not signed in</b></div>
+        </div>
+        <button class="link" id="accBtn">Sign in with Microsoft</button>
+      </div>
+      <div class="label">Launcher</div>
+      <button class="ghost" id="folderBtn">Open game folder</button>
+      <button class="ghost" id="settingsBtn">Settings</button>
+      <button class="ghost update" id="updateBtn" hidden></button>
+      <div class="sp"></div>
+      <button class="ghost" id="themesBtn">Themes</button>
+      <div class="ver" id="ver"></div>
+    </div>
+
+    <div class="content">
+      <div class="main">
+        <h2>Ready to play</h2>
+        <div class="sub">The fastest setup measured on this client is used by default.</div>
+        <div class="heap versions" id="versionRow">Version <span id="versionChips"></span></div>
+        <div class="facts">
+          <div class="fact"><small>Java</small><span id="javaFact">21, with tuned memory flags</span></div>
+          <div class="fact"><small>Renderer</small><span id="rendererFact">ClientM Vulkan</span></div>
+          <div class="fact"><small>Graphics library</small><span id="lwjglFact">LWJGL 3</span></div>
+          <div class="fact"><small>Video preset on first launch</small><span id="presetFact">Low (max FPS)</span></div>
+        </div>
+        <div class="heap">Memory
+          <button class="chip" data-gb="2">2 GB</button>
+          <button class="chip" data-gb="3">3 GB</button>
+          <button class="chip" data-gb="4">4 GB</button>
+          <button class="chip" data-gb="6">6 GB</button>
+        </div>
+        <div class="heap" id="rendererRow">Renderer
+          <button class="chip" data-renderer="vulkan">Vulkan</button>
+          <button class="chip" data-renderer="opengl">OpenGL</button>
+          <button class="chip" data-renderer189="opengl" hidden>OpenGL</button>
+          <button class="chip" data-renderer189="zink" hidden>Vulkan (experimental)</button>
+        </div>
+        <div class="heap" id="optifineRow" hidden>OptiFine
+          <button class="chip" data-optifine="off">Off</button>
+          <button class="chip" data-optifine="on">On</button>
+          <span class="note" id="optifineNote"></span>
+          <button class="link" id="optifineGet" hidden>Get OptiFine</button>
+          <button class="link" id="optifinePick" hidden>Choose file</button>
+        </div>
+      </div>
+      <div class="playbar">
+        <div class="prog">
+          <div class="statusrow"><span class="dot"></span><div class="status" id="status"></div></div>
+          <div class="bar"><i id="bar"></i></div>
+        </div>
+        <button class="test" id="testBtn" title="Starts the game without an account: singleplayer only">Test offline</button>
+        <button class="play" id="playBtn">Play</button>
+      </div>
+    </div>
+  </div>
+
+  <div class="tools">
+    <button class="tool" id="soundBtn" aria-pressed="false" title="Launcher sounds">
+      <svg class="on" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="square"><path d="M4 9v6h4l5 4V5L8 9z" fill="currentColor"/><path d="M16.5 9a4.5 4.5 0 0 1 0 6M19 6.5a8 8 0 0 1 0 11"/></svg>
+      <svg class="off" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="square"><path d="M4 9v6h4l5 4V5L8 9z" fill="currentColor"/><path d="M16.5 9.5l5 5M21.5 9.5l-5 5"/></svg>
+    </button>
+    <button class="tool" id="minBtn" title="Minimise"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.5" stroke-linecap="square"><path d="M6 17h12"/></svg></button>
+    <button class="tool close" id="closeBtn" title="Close"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.5" stroke-linecap="square"><path d="M7 7l10 10M17 7L7 17"/></svg></button>
+  </div>
+
+  <div class="overlay" id="loginDlg">
+    <div class="dialog">
+      <h3>Sign in with Microsoft</h3>
+      <p>Open the Microsoft page and type this code. It opens in its own window with no saved sign-in, so you can use any account, and closes once you're signed in. Your password only goes to Microsoft's page.</p>
+      <div class="code" id="loginCode">········</div>
+      <div class="rowbtn">
+        <button class="ghost" id="loginCancel">Cancel</button>
+        <button class="primary" id="loginOpen">Open Microsoft page</button>
+      </div>
+    </div>
+  </div>
+
+  <div class="overlay" id="accDlg">
+    <div class="dialog">
+      <h3>Accounts</h3>
+      <p>Play uses the highlighted account. In the game you can also switch on the main menu.</p>
+      <div class="acclist" id="accList"></div>
+      <div class="rowbtn">
+        <button class="ghost" id="accImport" title="Add accounts from a ClientM account file">Import</button>
+        <button class="ghost" id="accExport" title="Save these accounts to a password-protected file">Export</button>
+        <span style="flex:1"></span>
+        <button class="ghost" id="accClose">Close</button>
+        <button class="primary" id="accAdd">Add account</button>
+      </div>
+    </div>
+  </div>
+
+  <div class="overlay" id="pwDlg">
+    <div class="dialog">
+      <h3 id="pwTitle">Export accounts</h3>
+      <p id="pwText"></p>
+      <div class="exportlist" id="pwAccounts"></div>
+      <input id="pw1" type="password" placeholder="Password" autocomplete="new-password">
+      <input id="pw2" type="password" placeholder="Password again" autocomplete="new-password">
+      <p id="pwErr" class="pwerr"></p>
+      <div class="rowbtn">
+        <button class="ghost" id="pwCancel">Cancel</button>
+        <button class="primary" id="pwOk">Export</button>
+      </div>
+    </div>
+  </div>
+
+  <div class="overlay" id="settingsDlg">
+    <div class="dialog">
+      <h3>Settings</h3>
+      <p>Azure application (client) ID used for Microsoft sign-in. It must be registered by you and approved by Mojang for the Minecraft API.</p>
+      <input id="clientId" placeholder="00000000-0000-0000-0000-000000000000" spellcheck="false">
+      <div class="rowbtn">
+        <button class="ghost" id="settingsCancel">Cancel</button>
+        <button class="primary" id="settingsSave">Save</button>
+      </div>
+    </div>
+  </div>
+
+  <div class="overlay" id="themeDlg">
+    <div class="dialog wide">
+      <h3>Themes</h3>
+      <div class="theme-grid" id="themeGrid"></div>
+      <div class="rowbtn">
+        <button class="ghost" id="themeClose">Close</button>
+      </div>
+    </div>
+  </div>
+
+  <script src="sound.js"></script>
+  <script src="app.js"></script>
+  <script src="craft.js"></script>
+</body>
+</html>

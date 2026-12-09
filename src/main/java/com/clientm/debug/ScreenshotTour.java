@@ -57,6 +57,10 @@ public final class ScreenshotTour {
     @SubscribeEvent
     public void onTick(TickEvent.ClientTickEvent event) {
         if (event.phase != TickEvent.Phase.END) return;
+        if ("menus".equals(System.getenv("CLIENTM_TOUR"))) {
+            menusTour();
+            return;
+        }
         if (!launched && packsStarted && !packsDone) {
             packsMenu();
             return;
@@ -137,6 +141,29 @@ public final class ScreenshotTour {
                     .getUsername());
         }
         if (menuTicks == 50) mc.shutdown();
+    }
+
+    private net.minecraft.client.gui.GuiScreen menusHome;
+
+    /** CLIENTM_TOUR=menus: photographs the world list, server list, options and video settings, then quits. */
+    private void menusTour() {
+        if (menusHome == null) {
+            if (!(mc.currentScreen instanceof com.clientm.gui.ClientMainMenu)) return;
+            menusHome = mc.currentScreen;
+        }
+        menuTicks++;
+        if (menuTicks == 20) mc.displayGuiScreen(new net.minecraft.client.gui.GuiSelectWorld(menusHome));
+        if (menuTicks == 30) shot("menus-0-worlds");
+        if (menuTicks == 34) mc.displayGuiScreen(new net.minecraft.client.gui.GuiMultiplayer(menusHome));
+        if (menuTicks == 44) shot("menus-1-servers");
+        if (menuTicks == 48) mc.displayGuiScreen(new net.minecraft.client.gui.GuiOptions(menusHome, mc.gameSettings));
+        if (menuTicks == 58) shot("menus-2-options");
+        if (menuTicks == 62)
+            mc.displayGuiScreen(new net.minecraft.client.gui.GuiVideoSettings(menusHome, mc.gameSettings));
+        if (menuTicks == 72) shot("menus-3-video");
+        if (menuTicks == 76) mc.displayGuiScreen(new net.minecraft.client.gui.GuiControls(menusHome, mc.gameSettings));
+        if (menuTicks == 86) shot("menus-4-controls");
+        if (menuTicks == 92) mc.shutdown();
     }
 
     private void shot(String name) {

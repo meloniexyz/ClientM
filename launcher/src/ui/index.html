@@ -6,11 +6,29 @@
 <title>ClientM</title>
 <style>
   * { box-sizing: border-box; margin: 0; padding: 0; }
-  :root { --bg: #000; --panel: #0b0b0f; --line: #22222c; --row: #111116; --text: #ededf2; --text2: #a3a3b2; --text3: #6c6c7c; --accent: #ff4d5e; --ink: #0c0a18; --preset: #a99dff; }
+  :root { --bg: #000; --panel: #0b0b0f; --line: #22222c; --line2: #33333f; --row: #111116; --text: #ededf2; --text2: #a3a3b2; --text3: #6c6c7c; --accent: #ff4d5e; --accent-rgb: 255, 77, 94; --ink: #0c0a18; --preset: #a99dff; --scrim: #000c;
+    --spring: cubic-bezier(.34, 1.56, .64, 1); --ease-out: cubic-bezier(.22, 1, .36, 1); color-scheme: dark; }
+  /* Light: soft greys, never pure white, so it does not glare; every text colour keeps 4.5:1 or better on them. */
+  html[data-theme="light"] { --bg: #d9dae1; --panel: #e6e7ec; --line: #b9bac6; --line2: #9495a6; --row: #cbccd6; --text: #15151b; --text2: #3b3b4c; --text3: #4f4f61; --accent: #c01f38; --accent-rgb: 192, 31, 56; --ink: #fff; --preset: #4a3cc0; --scrim: #14141c8c; color-scheme: light; }
   html, body { height: 100%; }
   body { background: var(--bg); color: var(--text); font: 14px/1.45 'Segoe UI', system-ui, sans-serif; display: flex; user-select: none; overflow: hidden; }
   button { font: inherit; color: inherit; border: 0; cursor: pointer; }
   button:disabled { cursor: default; opacity: .5; }
+
+  /* ---- motion: a soft ease-out for things arriving, a spring for things you press */
+  @keyframes riseIn { from { opacity: 0; transform: translateY(10px); } }
+  @keyframes shake { 10%, 90% { transform: translateX(-1px); } 20%, 80% { transform: translateX(2px); } 30%, 50%, 70% { transform: translateX(-4px); } 40%, 60% { transform: translateX(4px); } }
+  @keyframes playShine { 0% { background-position: 130% 0; } 18%, 100% { background-position: -130% 0; } }
+  @keyframes playGlow { 0%, 100% { box-shadow: 0 0 0 0 rgba(var(--accent-rgb), 0); } 50% { box-shadow: 0 0 26px 0 rgba(var(--accent-rgb), .45); } }
+  @keyframes barShine { from { left: -60%; } to { left: 130%; } }
+  /* Opening: each column's children rise in one after another (app.js sets --i and drops .intro afterwards). */
+  body.intro .side > *, body.intro .main > * { animation: riseIn .42s var(--ease-out) backwards; animation-delay: calc(var(--i, 0) * 45ms); }
+  /* Theme switch: the whole window cross-fades, and nothing animates its own colours underneath. */
+  html.theme-switching *:not(.theme, .theme *), html.theme-switching *::before, html.theme-switching *::after { transition: none !important; }
+  ::view-transition-old(root), ::view-transition-new(root) { animation-duration: .28s; animation-timing-function: ease-out; }
+  @media (prefers-reduced-motion: reduce) {
+    *, *::before, *::after { animation: none !important; transition: none !important; }
+  }
 
   .side { width: 250px; border-right: 1px solid var(--line); padding: 26px 20px 20px; display: flex; flex-direction: column; gap: 14px; }
   .logo { font-size: 30px; font-weight: 800; letter-spacing: -.02em; }
@@ -19,12 +37,15 @@
   .card { background: var(--panel); border: 1px solid var(--line); border-radius: 12px; padding: 12px 14px; }
   .card small { color: var(--text3); display: block; font-size: 11px; font-weight: 600; margin-bottom: 4px; }
   .card b { display: block; font-size: 15px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
-  .link { background: none; color: var(--text2); font-size: 12px; margin-top: 8px; padding: 0; }
+  .link { background: none; color: var(--text2); font-size: 12px; margin-top: 8px; padding: 0; transition: color .15s; }
+  .face { transition: transform .2s var(--spring); }
+  .card:hover .face { transform: scale(1.08) rotate(-3deg); }
   .acc { display: flex; align-items: center; gap: 10px; }
   .acc > div { min-width: 0; }
   .face { width: 32px; height: 32px; border-radius: 6px; image-rendering: pixelated; background: var(--row); flex: none; }
   .face.sm { width: 26px; height: 26px; border-radius: 5px; }
   .accrow { display: flex; align-items: center; gap: 10px; padding: 8px 10px; border-radius: 10px; background: var(--row); margin-bottom: 6px; }
+  .overlay.show .accrow { animation: riseIn .32s var(--ease-out) backwards; animation-delay: calc(var(--i, 0) * 35ms); }
   .accrow.on { outline: 1px solid var(--accent); }
   .accrow b { flex: 1; font-size: 14px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
   .accrow .use { background: none; color: var(--text2); font-size: 12px; padding: 2px 6px; }
@@ -36,45 +57,80 @@
   .link:hover { color: var(--accent); }
   .sp { flex: 1; }
   .ghost { background: var(--panel); border: 1px solid var(--line); border-radius: 10px; padding: 8px 12px; color: var(--text2); font-size: 13px; text-align: left; }
-  .ghost:hover { color: var(--text); border-color: #33333f; }
+  .ghost { transition: transform .16s var(--spring), color .15s, border-color .15s; }
+  .ghost:hover:not(:disabled) { color: var(--text); border-color: var(--line2); transform: translateY(-1px); }
+  .ghost:active:not(:disabled) { transform: translateY(1px); }
+  /* Top right: mute for the interface sounds, and the dark/light switch (moon on the right, sun on the left). */
+  .tools { position: fixed; top: 22px; right: 28px; display: flex; align-items: center; gap: 10px; }
+  .icon { width: 30px; height: 30px; border-radius: 50%; background: var(--panel); border: 1px solid var(--line); color: var(--text2); display: grid; place-items: center; transition: transform .16s var(--spring), color .15s, border-color .15s; }
+  .icon:hover { color: var(--text); border-color: var(--line2); transform: translateY(-1px); }
+  .icon:active { transform: scale(.9); }
+  .icon svg { width: 16px; height: 16px; }
+  .icon .off, .icon[aria-pressed="true"] .on { display: none; }
+  .icon[aria-pressed="true"] .off { display: block; }
+  .icon[aria-pressed="true"] { color: var(--text3); }
+  .theme { width: 54px; height: 30px; border-radius: 99px; background: #14142b; border: 1px solid var(--line2); position: relative; padding: 0; view-transition-name: theme-switch; transition: background .3s, border-color .3s; }
+  .theme i { position: absolute; top: 4px; left: 4px; width: 20px; height: 20px; display: grid; place-items: center; transform: translateX(24px); transition: transform .34s var(--spring); }
+  .theme svg { grid-area: 1 / 1; width: 20px; height: 20px; transition: opacity .2s, transform .34s var(--spring); }
+  .theme .moon { color: #eeeef8; }
+  .theme .sun { color: #f2a01d; opacity: 0; transform: rotate(-90deg) scale(.5); }
+  html[data-theme="light"] .theme { background: #f4f4f8; }
+  html[data-theme="light"] .theme i { transform: none; }
+  html[data-theme="light"] .theme .moon { opacity: 0; transform: rotate(90deg) scale(.5); }
+  html[data-theme="light"] .theme .sun { opacity: 1; transform: none; }
+  /* The switch is left out of the window's cross-fade so its knob really slides. */
+  ::view-transition-old(theme-switch) { display: none; }
+  ::view-transition-new(theme-switch) { animation: none; }
   .update { border-color: var(--accent); color: var(--accent); font-weight: 600; }
   .update[hidden] { display: none; }
   .ver { color: var(--text3); font-size: 11px; }
 
-  .main { flex: 1; padding: 26px 28px 22px; display: flex; flex-direction: column; min-width: 0; }
+  .main { flex: 1; padding: 26px 28px 18px; display: flex; flex-direction: column; min-width: 0; }
   h2 { font-size: 20px; font-weight: 700; }
-  .sub { color: var(--text3); font-size: 13px; margin-bottom: 16px; }
+  .sub { color: var(--text3); font-size: 13px; margin-bottom: 12px; }
   .facts { display: grid; grid-template-columns: 1fr 1fr; gap: 8px; }
-  .fact { background: var(--row); border-radius: 10px; padding: 10px 12px; }
+  .fact { background: var(--row); border-radius: 10px; padding: 8px 12px; box-shadow: inset 0 0 0 1px transparent; transition: transform .16s var(--spring), box-shadow .15s; }
+  .fact:hover { transform: translateY(-2px); box-shadow: inset 0 0 0 1px rgba(var(--accent-rgb), .45); }
   .fact small { color: var(--text3); font-size: 11px; display: block; }
-  .heap { display: flex; gap: 6px; margin-top: 14px; align-items: center; color: var(--text3); font-size: 12px; }
-  .chip { background: var(--panel); border: 1px solid var(--line); color: var(--text2); border-radius: 99px; padding: 4px 13px; font-size: 12px; }
+  .heap { display: flex; gap: 6px; margin-top: 10px; align-items: center; color: var(--text3); font-size: 12px; }
+  .chip { background: var(--panel); border: 1px solid var(--line); color: var(--text2); border-radius: 99px; padding: 4px 13px; font-size: 12px; transition: transform .14s var(--spring), background .18s, color .18s, border-color .18s; }
+  .chip:hover:not(:disabled):not(.on) { color: var(--text); border-color: var(--line2); transform: translateY(-1px); }
+  .chip:active:not(:disabled) { transform: scale(.94); }
   .chip.on { background: var(--preset); border-color: var(--preset); color: var(--ink); font-weight: 700; }
-  .heap.versions { margin: 0 0 12px; }
+  .heap.versions { margin: 0 0 10px; }
   .heap.versions span { display: flex; gap: 6px; }
   .heap[hidden], .chip[hidden] { display: none; }
   .heap .note { color: var(--text3); font-size: 12px; margin-left: 4px; }
   .heap .link { margin: 0 0 0 4px; }
   .heap .link[hidden] { display: none; }
-  .status { margin-top: 6px; color: var(--text2); font-size: 13px; min-height: 20px; margin-bottom: 8px; }
+  .status { margin-top: 4px; color: var(--text2); font-size: 13px; min-height: 20px; margin-bottom: 6px; }
   .status.err { color: var(--accent); }
-  .bar { height: 4px; border-radius: 2px; background: var(--row); overflow: hidden; margin-bottom: 14px; }
-  .bar i { display: block; height: 100%; width: 0; background: var(--accent); transition: width .15s; }
-  .play { background: var(--accent); color: var(--ink); font-weight: 800; font-size: 18px; border-radius: 12px; padding: 14px; width: 100%; }
-  .play:hover:not(:disabled) { filter: brightness(1.08); }
-  .test { background: none; color: var(--text2); font-size: 12px; margin-top: 10px; padding: 2px; align-self: center; }
+  .status.shake { animation: shake .35s cubic-bezier(.36, .07, .19, .97); }
+  .bar { height: 4px; border-radius: 2px; background: var(--row); overflow: hidden; margin-bottom: 12px; }
+  .bar i { display: block; height: 100%; width: 0; background: var(--accent); transition: width .3s var(--ease-out); position: relative; overflow: hidden; }
+  .bar i::after { content: ''; position: absolute; top: 0; left: -60%; width: 40%; height: 100%; background: linear-gradient(90deg, transparent, #fff8, transparent); animation: barShine 1.6s ease-in-out infinite; }
+  .play { background: var(--accent); color: var(--ink); font-weight: 800; font-size: 18px; border-radius: 12px; padding: 12px; width: 100%; transition: transform .12s var(--spring), filter .15s; }
+  /* A light sweep across the button every few seconds, and a slow glow behind it, while it can be pressed. */
+  .play:not(:disabled) { background: linear-gradient(100deg, transparent 42%, #ffffff47 50%, transparent 58%) 130% 0 / 250% 100% no-repeat, var(--accent); animation: playShine 6s cubic-bezier(.4, 0, .2, 1) 1.5s infinite, playGlow 3.2s ease-in-out infinite; }
+  .play:hover:not(:disabled) { filter: brightness(1.08); transform: translateY(-2px); }
+  .play:active:not(:disabled) { transform: translateY(2px); }
+  .test { background: none; color: var(--text2); font-size: 12px; margin-top: 10px; padding: 2px; align-self: center; transition: color .15s; }
   .test:hover:not(:disabled) { color: var(--text); }
   .test span { color: var(--text3); margin-left: 6px; }
 
-  .overlay { position: fixed; inset: 0; background: #000c; display: none; align-items: center; justify-content: center; }
-  .overlay.show { display: flex; }
-  .dialog { background: var(--panel); border: 1px solid var(--line); border-radius: 12px; padding: 22px 24px; width: 440px; }
+  /* Dialogs fade in over a scrim and settle with a small spring; closing plays it backwards, faster. */
+  .overlay { position: fixed; inset: 0; background: var(--scrim); display: flex; align-items: center; justify-content: center; opacity: 0; visibility: hidden; transition: opacity .14s ease-in, visibility 0s .14s; }
+  .overlay.show { opacity: 1; visibility: visible; transition: opacity .16s ease-out; }
+  .dialog { background: var(--panel); border: 1px solid var(--line); border-radius: 12px; padding: 22px 24px; width: 440px; transform: translateY(10px) scale(.98); transition: transform .14s ease-in; }
+  .overlay.show .dialog { transform: none; transition: transform .26s var(--spring); }
   .dialog h3 { font-size: 17px; margin-bottom: 6px; }
   .dialog p { color: var(--text2); font-size: 13px; margin-bottom: 12px; }
   .code { font: 700 30px Consolas, monospace; letter-spacing: .12em; text-align: center; background: var(--row); border-radius: 10px; padding: 12px; margin-bottom: 12px; user-select: text; }
   .rowbtn { display: flex; gap: 8px; justify-content: flex-end; }
-  .primary { background: var(--accent); color: var(--ink); font-weight: 700; border-radius: 10px; padding: 8px 16px; }
-  input { width: 100%; background: var(--row); border: 1px solid var(--line); border-radius: 10px; padding: 9px 12px; color: var(--text); font: 13px Consolas, monospace; margin-bottom: 12px; outline: none; }
+  .primary { background: var(--accent); color: var(--ink); font-weight: 700; border-radius: 10px; padding: 8px 16px; transition: transform .12s var(--spring), filter .15s; }
+  .primary:hover { filter: brightness(1.08); transform: translateY(-1px); }
+  .primary:active { transform: translateY(1px); }
+  input { width: 100%; background: var(--row); border: 1px solid var(--line); border-radius: 10px; padding: 9px 12px; color: var(--text); font: 13px Consolas, monospace; margin-bottom: 12px; outline: none; transition: border-color .15s; }
   input:focus { border-color: var(--accent); }
   .dialog p.pwerr { color: var(--accent); min-height: 0; margin: -4px 0 10px; }
   .dialog p.pwerr:empty { display: none; }
@@ -84,8 +140,9 @@
   .exportlist input { width: auto; margin: 0; accent-color: var(--accent); }
   .exportlist img { width: 16px; height: 16px; image-rendering: pixelated; border-radius: 3px; }
 </style>
+<script src="theme.js"></script>
 </head>
-<body>
+<body class="intro">
   <div class="side">
     <div class="logo">Client<em>M</em></div>
     <div class="tag" id="mcTag">Minecraft 1.7.10</div>
@@ -99,8 +156,7 @@
     </div>
     <div class="sp"></div>
     <button class="ghost" id="folderBtn">Open game folder</button>
-    <button class="ghost" id="settingsBtn">Settings</button>
-    <button class="ghost update" id="updateBtn" hidden></button>
+    <button class="ghost" id="settingsBtn">Settings</button>    <button class="ghost update" id="updateBtn" hidden></button>
     <div class="ver" id="ver"></div>
   </div>
 
@@ -138,6 +194,19 @@
     <div class="bar"><i id="bar"></i></div>
     <button class="play" id="playBtn">Play</button>
     <button class="test" id="testBtn">Test without an account <span>singleplayer only</span></button>
+  </div>
+
+  <div class="tools">
+    <button class="icon" id="soundBtn" aria-pressed="false" title="Launcher sounds">
+      <svg class="on" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><path d="M4 9v6h4l5 4V5L8 9z" fill="currentColor" stroke-linejoin="round"/><path d="M16.5 9a4.5 4.5 0 0 1 0 6M19 6.5a8 8 0 0 1 0 11"/></svg>
+      <svg class="off" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><path d="M4 9v6h4l5 4V5L8 9z" fill="currentColor" stroke-linejoin="round"/><path d="M16.5 9.5l5 5M21.5 9.5l-5 5"/></svg>
+    </button>
+    <button class="theme" id="themeBtn" role="switch" aria-checked="true" aria-label="Dark mode" title="Dark or light">
+      <i>
+        <svg class="moon" viewBox="0 0 24 24"><path d="M20.5 14.2A8.6 8.6 0 0 1 9.8 3.5a8.6 8.6 0 1 0 10.7 10.7z" fill="currentColor"/></svg>
+        <svg class="sun" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><circle cx="12" cy="12" r="4.6" fill="currentColor"/><path d="M12 2.5v2.2M12 19.3v2.2M2.5 12h2.2M19.3 12h2.2M5.3 5.3l1.5 1.5M17.2 17.2l1.5 1.5M5.3 18.7l1.5-1.5M17.2 6.8l1.5-1.5"/></svg>
+      </i>
+    </button>
   </div>
 
   <div class="overlay" id="loginDlg">
@@ -194,6 +263,7 @@
     </div>
   </div>
 
+  <script src="sound.js"></script>
   <script src="app.js"></script>
 </body>
 </html>

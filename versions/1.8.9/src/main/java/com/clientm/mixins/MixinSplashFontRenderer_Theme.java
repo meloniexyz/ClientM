@@ -1,5 +1,7 @@
 package com.clientm.mixins;
 
+import com.clientm.gui.Theme;
+
 import net.minecraft.client.gui.FontRenderer;
 
 import org.spongepowered.asm.mixin.Mixin;
@@ -17,6 +19,6 @@ public abstract class MixinSplashFontRenderer_Theme extends FontRenderer {
 
     @Override
     public int drawString(String text, int x, int y, int colour) {
-        return super.drawString(text, x, y, 0xEDEDF2);
+        return super.drawString(text, x, y, Theme.LIGHT ? 0xEDEDF2 : Theme.TEXT);
     }
 }

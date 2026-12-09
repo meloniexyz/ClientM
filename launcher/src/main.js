@@ -44,6 +44,9 @@ function rendererFile() {
   return path.join(root, 'game', 'config', 'clientm-renderer.txt');
 }
 
+/** The looks the launcher offers; the mod knows the same names. */
+const THEMES = ['clientm', 'oak', 'deepslate', 'nether', 'end', 'ocean', 'cherry', 'birch', 'taiga'];
+
 function readSettings() {
   let s = {};
   try {
@@ -58,6 +61,7 @@ function readSettings() {
     renderer189: 'opengl', // 1.8.9: 'opengl' or 'zink' (Vulkan, experimental)
     optifine: false, // 1.8.9 only
     gameVersion: DEFAULT_VERSION,
+    theme: 'clientm', // the launcher's look, which the game's own screens follow (see THEMES)
     ...s,
   };
   // The game's own Renderer setting writes this file too, so it is the one place the 1.7.10 choice lives.
@@ -254,6 +258,7 @@ function state() {
     optifine: s.optifine,
     optifineReady: !!optifineJar(),
     gameVersion: s.gameVersion,
+    theme: s.theme,
     gameVersions: availableVersions(resourcesDir),
     running: !!game,
     version: app.getVersion(),
@@ -281,6 +286,7 @@ ipcMain.handle('settings', (e, patch) => {
     fs.writeFileSync(rendererFile(), s.renderer + '\n');
   }
   if (patch.renderer189 === 'opengl' || (patch.renderer189 === 'zink' && zinkAvailable())) s.renderer189 = patch.renderer189;
+  if (THEMES.includes(patch.theme)) s.theme = patch.theme;
   if (typeof patch.optifine === 'boolean') {
     s.optifine = patch.optifine;
     if (s.optifine) findDownloadedOptifine();
@@ -506,6 +512,8 @@ ipcMain.handle('play', async (e, opts) => {
   const restartNote = path.join(inst.gameDir, 'config', 'clientm-restart.txt');
   fs.rmSync(restartNote, { force: true });
   env.CLIENTM_LAUNCHER = '1';
+  // The game's loading screen, title screen and ClientM menu take the launcher's theme (Theme.java).
+  env.CLIENTM_THEME = THEMES.includes(s.theme) ? s.theme : 'clientm';
   send('progress', { text: 'Starting Minecraft ' + m.id, fraction: 1 });
   game = launch(inst, session, { heapGb: s.heapGb, jvmFlags: jvmFlags(m), env });
   game.on('exit', (code) => {
@@ -640,6 +648,9 @@ function startUpdater() {
   autoUpdater.checkForUpdates().catch(() => {});
 }
 
+ipcMain.handle('window-minimize', () => win && win.minimize());
+ipcMain.handle('window-close', () => win && win.close());
+
 ipcMain.handle('update-state', () => (updateReady ? { stage: 'ready', version: updateReady } : null));
 
 ipcMain.handle('update-install', () => {
@@ -649,17 +660,21 @@ ipcMain.handle('update-install', () => {
 // ---------------------------------------------------------------- window
 
 app.whenReady().then(() => {
+  // Developer aid: CLIENTM_UI=<page>.html opens another page from ui/ (a design being tried out).
+  const page = /^[\w-]+\.html$/.test(process.env.CLIENTM_UI || '') ? process.env.CLIENTM_UI : 'index.html';
   win = new BrowserWindow({
     width: 880,
     height: 540,
     resizable: false,
+    // craft.html draws its own minimise and close buttons, so it has no title bar.
+    frame: page !== 'craft.html',
     backgroundColor: '#000000',
     autoHideMenuBar: true,
     title: 'ClientM',
     webPreferences: { preload: path.join(__dirname, 'preload.js'), contextIsolation: true, nodeIntegration: false },
   });
   win.removeMenu();
-  win.loadFile(path.join(__dirname, 'ui', 'index.html'));
+  win.loadFile(path.join(__dirname, 'ui', page));
   win.webContents.once('did-finish-load', startUpdater);
   win.webContents.once('did-finish-load', refreshFaces);
 

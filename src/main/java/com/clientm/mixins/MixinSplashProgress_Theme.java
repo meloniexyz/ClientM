@@ -5,6 +5,8 @@ import org.spongepowered.asm.mixin.Shadow;
 import org.spongepowered.asm.mixin.injection.At;
 import org.spongepowered.asm.mixin.injection.Redirect;
 
+import com.clientm.gui.Theme;
+
 import cpw.mods.fml.client.SplashProgress;
 
 /**
@@ -28,11 +30,11 @@ public abstract class MixinSplashProgress_Theme {
         at = @At(value = "INVOKE", target = "Lcpw/mods/fml/client/SplashProgress;getHex(Ljava/lang/String;I)I"),
         require = 0)
     private static int clientm$colours(String name, int def) {
-        if ("background".equals(name)) return 0x000000;
-        if ("font".equals(name)) return 0xEDEDF2;
-        if ("barBorder".equals(name)) return 0x22222C;
-        if ("bar".equals(name)) return 0xFF4D5E;
-        if ("barBackground".equals(name)) return 0x0B0B0F;
+        if ("background".equals(name)) return 0x000000; // always black: the wordmark picture has a black background
+        if ("font".equals(name)) return Theme.LIGHT ? 0xEDEDF2 : Theme.TEXT;
+        if ("barBorder".equals(name)) return Theme.LIGHT ? 0x22222C : Theme.LINE;
+        if ("bar".equals(name)) return Theme.ACCENT;
+        if ("barBackground".equals(name)) return Theme.LIGHT ? 0x0B0B0F : Theme.PANEL;
         return def;
     }
 
