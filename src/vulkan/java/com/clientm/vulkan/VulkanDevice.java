@@ -144,8 +144,13 @@ final class VulkanDevice {
     Runnable beforeDestroy = () -> {};
 
     private GpuTimer timer;
+    /**
+     * GPU time per part of the frame (CLIENTM_VK_GPU_TIMER); kept apart from CLIENTM_VK_STATS, whose CPU timings
+     * the timer's queries would distort.
+     */
+    private static final boolean GPU_TIMER = System.getenv("CLIENTM_VK_GPU_TIMER") != null;
 
-    /** Development aid: marks a point in the frame for the GPU timer (CLIENTM_VK_STATS). */
+    /** Development aid: marks a point in the frame for the GPU timer (CLIENTM_VK_GPU_TIMER). */
     void stamp(String label) {
         if (timer != null && recording) timer.stamp(commands[slot], slot, label);
     }
@@ -725,7 +730,14 @@ final class VulkanDevice {
 
     /** Waits until every frame handed to the submit thread has been submitted (not finished on the GPU). */
     void drainSubmits() {
-        while (pendingSubmits.get() > 0) java.util.concurrent.locks.LockSupport.parkNanos(20_000);
+        if (pendingSubmits.get() == 0) return;
+        // The submit thread is nearly always done or about to be: spin for it. Parking on Windows sleeps for far
+        // longer than asked (often a whole millisecond), which cost a stall of that size on the frames that waited.
+        long giveUp = System.nanoTime() + 200_000;
+        while (pendingSubmits.get() > 0) {
+            if (System.nanoTime() < giveUp) Thread.yield();
+            else java.util.concurrent.locks.LockSupport.parkNanos(20_000);
+        }
     }
 
     /** Runs the action once the graphics card can no longer be using what the current frame used. */
@@ -736,6 +748,12 @@ final class VulkanDevice {
     }
 
     private void beginFrame() {
+        long tb = Stats.ON ? System.nanoTime() : 0;
+        beginFrameTimed();
+        if (Stats.ON) Stats.beginFrameNs += System.nanoTime() - tb;
+    }
+
+    private void beginFrameTimed() {
         if (presentMode == VK_PRESENT_MODE_FIFO_KHR && LOW_LATENCY_VSYNC && frameNumber > 0) {
             // With VSync the graphics card waits for the screen, so queued frames would only add input lag: start a
             // frame (and read the mouse for it) only once the one before it has finished.
@@ -756,7 +774,7 @@ final class VulkanDevice {
             for (Runnable r : copy) r.run();
         }
         slotFrame[slot] = frameNumber;
-        vkResetCommandBuffer(commands[slot], 0);
+        // No vkResetCommandBuffer: the pool allows resetting single buffers, so beginning one resets it already.
         try (MemoryStack stack = stackPush()) {
             vkBeginCommandBuffer(
                 commands[slot],
@@ -766,7 +784,7 @@ final class VulkanDevice {
         }
         recording = true;
         epoch++;
-        if (Stats.ON) {
+        if (GPU_TIMER) {
             if (timer == null) timer = new GpuTimer(this, gpu, FRAMES_IN_FLIGHT);
             timer.begin(commands[slot], slot);
             timer.stamp(commands[slot], slot, "frame start");
@@ -796,7 +814,9 @@ final class VulkanDevice {
                     IntBuffer pIndex = stack.mallocInt(1);
                     // The submit thread presents to the same swapchain: never use it at the same time. The last
                     // frame was handed over a whole frame ago, so this rarely waits.
+                    long td = Stats.ON ? System.nanoTime() : 0;
                     drainSubmits();
+                    if (Stats.ON) Stats.drainNs += System.nanoTime() - td;
                     long ta = Stats.ON ? System.nanoTime() : 0;
                     int acquired = vkAcquireNextImageKHR(
                         device,
@@ -919,6 +939,8 @@ final class VulkanDevice {
                 final long signal = index >= 0 ? renderDone[index] : 0;
                 final long chain = swapchain;
                 final long number = frameNumber;
+                long ts = Stats.ON ? System.nanoTime() : 0;
+                if (Stats.ON) Stats.handoffStart = ts;
                 submitAsync(() -> {
                     try (MemoryStack ps = stackPush()) {
                         VkSubmitInfo submit = VkSubmitInfo.calloc(ps)
@@ -932,6 +954,7 @@ final class VulkanDevice {
                         if (signal != 0) submit.pSignalSemaphores(ps.longs(signal));
                         check(vkQueueSubmit(queue, submit, fence), "submit a frame");
                         submittedFrame = number;
+                        if (Stats.ON) Stats.submitNs += System.nanoTime() - Stats.handoffStart;
                         if (image >= 0) {
                             int presented = vkQueuePresentKHR(
                                 queue,
@@ -946,7 +969,9 @@ final class VulkanDevice {
                             else if (presented != VK_SUCCESS) check(presented, "present a frame");
                         }
                     }
+                    if (Stats.ON) Stats.presentDoneNs += System.nanoTime() - Stats.handoffStart;
                 });
+                if (Stats.ON) Stats.handoffNs += System.nanoTime() - ts;
             }
         } finally {
             // Even if submitting failed, this command buffer is finished; the next frame starts a fresh one.

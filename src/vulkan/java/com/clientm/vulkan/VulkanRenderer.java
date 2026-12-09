@@ -320,7 +320,9 @@ final class VulkanRenderer {
     void clear(GLResources.Ctx c, int mask) {
         synchronized (res.lock) {
             if (Stats.ON) Stats.clears++;
+            long t0 = Stats.ON ? System.nanoTime() : 0;
             clearLocked(c, mask);
+            if (Stats.ON) Stats.clearNs += System.nanoTime() - t0;
         }
     }
 
@@ -426,12 +428,24 @@ final class VulkanRenderer {
      */
     void draw(GLResources.Ctx c, int kind, int mode, int first, int count, int indexType, int instances, int baseVertex,
         int stride) {
+        if (!Stats.ON) {
+            drawTimed(c, kind, mode, first, count, indexType, instances, baseVertex, stride);
+            return;
+        }
+        long t0 = System.nanoTime();
+        drawTimed(c, kind, mode, first, count, indexType, instances, baseVertex, stride);
+        Stats.drawNs += System.nanoTime() - t0;
+    }
+
+    private void drawTimed(GLResources.Ctx c, int kind, int mode, int first, int count, int indexType, int instances,
+        int baseVertex, int stride) {
         VulkanShaders.GLProgram p = shaders.programs.get(c.program);
         if (p == null || !p.linked || count <= 0) return;
         VertexArray vao = vaos.get(c.vao);
         if (vao == null) return;
         synchronized (res.lock) {
             if (Stats.ON) Stats.draws++;
+            long tq = Stats.ON ? System.nanoTime() : 0;
             if (c.drawFramebuffer == 0) {
                 if (droppingScreenCopy) return;
                 if (screenSource != null) materializeScreen();
@@ -446,44 +460,55 @@ final class VulkanRenderer {
                     + (c.state.blend ? " blend" : ""));
             VkCommandBuffer cmd = dev.cmd();
             if (cacheEpoch != dev.epoch) resetCaches();
+            if (Stats.ON) tq = Stats.part(0, tq);
             prepare(p);
             RenderState s = c.state;
             long pipeline = pipeline(p, vao, s, mode);
             if (pipeline == 0) return;
+            if (Stats.ON) tq = Stats.part(1, tq);
             if (pipeline != boundPipeline) {
+                if (Stats.ON) Stats.pipelineBinds++;
                 vkCmdBindPipeline(cmd, VK_PIPELINE_BIND_POINT_GRAPHICS, pipeline);
                 boundPipeline = pipeline;
             }
+            if (Stats.ON) tq = Stats.part(6, tq);
             dynamicState(cmd, s, mode);
+            if (Stats.ON) tq = Stats.part(2, tq);
             if (!bindVertices(cmd, p, vao, s)) return;
+            if (Stats.ON) tq = Stats.part(3, tq);
             descriptors(cmd, c, p);
+            if (Stats.ON) tq = Stats.part(4, tq);
             long frame = dev.currentFrame();
-            switch (kind) {
-                case DRAW_ARRAYS:
-                    vkCmdDraw(cmd, count, Math.max(1, instances), first, 0);
-                    break;
-                case DRAW_ELEMENTS:
-                case DRAW_INDIRECT: {
-                    GLResources.GLBuffer eb = res.buffers.get(vao.elementBuffer);
-                    if (eb == null || eb.vk == null) return;
-                    int vkType = indexType == 0x1405 ? VK_INDEX_TYPE_UINT32 : VK_INDEX_TYPE_UINT16;
-                    if (indexType == 0x1401) return; // byte indices are not used by the game's renderers
-                    eb.vk.lastUse = frame;
-                    if (kind == DRAW_ELEMENTS) {
-                        int indexSize = vkType == VK_INDEX_TYPE_UINT32 ? 4 : 2;
-                        vkCmdBindIndexBuffer(cmd, eb.vk.buffer, 0, vkType);
-                        vkCmdDrawIndexed(cmd, count, Math.max(1, instances), first / indexSize, baseVertex, 0);
-                    } else {
-                        GLResources.GLBuffer ib = res.bufferAt(0x8F3F);
-                        if (ib == null || ib.vk == null) return;
-                        ib.vk.lastUse = frame;
-                        vkCmdBindIndexBuffer(cmd, eb.vk.buffer, 0, vkType);
-                        vkCmdDrawIndexedIndirect(cmd, ib.vk.buffer, first, count, stride == 0 ? 20 : stride);
+            try {
+                switch (kind) {
+                    case DRAW_ARRAYS:
+                        vkCmdDraw(cmd, count, Math.max(1, instances), first, 0);
+                        break;
+                    case DRAW_ELEMENTS:
+                    case DRAW_INDIRECT: {
+                        GLResources.GLBuffer eb = res.buffers.get(vao.elementBuffer);
+                        if (eb == null || eb.vk == null) return;
+                        int vkType = indexType == 0x1405 ? VK_INDEX_TYPE_UINT32 : VK_INDEX_TYPE_UINT16;
+                        if (indexType == 0x1401) return; // byte indices are not used by the game's renderers
+                        eb.vk.lastUse = frame;
+                        if (kind == DRAW_ELEMENTS) {
+                            int indexSize = vkType == VK_INDEX_TYPE_UINT32 ? 4 : 2;
+                            vkCmdBindIndexBuffer(cmd, eb.vk.buffer, 0, vkType);
+                            vkCmdDrawIndexed(cmd, count, Math.max(1, instances), first / indexSize, baseVertex, 0);
+                        } else {
+                            GLResources.GLBuffer ib = res.bufferAt(0x8F3F);
+                            if (ib == null || ib.vk == null) return;
+                            ib.vk.lastUse = frame;
+                            vkCmdBindIndexBuffer(cmd, eb.vk.buffer, 0, vkType);
+                            vkCmdDrawIndexedIndirect(cmd, ib.vk.buffer, first, count, stride == 0 ? 20 : stride);
+                        }
+                        break;
                     }
-                    break;
+                    default:
+                        break;
                 }
-                default:
-                    break;
+            } finally {
+                if (Stats.ON) Stats.part(5, tq);
             }
         }
     }

@@ -238,6 +238,13 @@ public final class ScreenshotTour {
     private float baseYaw;
     private final int[] frameNanos = new int[400000];
     private int frames;
+    /**
+     * Seconds of the scene played before frame times are recorded, so shader, pipeline and texture creation and JIT
+     * warm-up stay out of the numbers. CLIENTM_BENCH_WARMUP=seconds overrides it (0: the old behaviour). The fly
+     * benchmark always starts at once: its path is timed from the start.
+     */
+    private static final float WARMUP = FLY ? 0f
+        : System.getenv("CLIENTM_BENCH_WARMUP") != null ? Float.parseFloat(System.getenv("CLIENTM_BENCH_WARMUP")) : 5f;
 
     // ---- CLIENTM_TOUR=dimswap: the "dimension swap" PotPvP servers use between duels (Nether and back several times,
     // then every chunk sent again), then a count of terrain sections that are visible but never got built (holes).
@@ -522,9 +529,11 @@ public final class ScreenshotTour {
             baseYaw = mc.thePlayer.rotationYaw;
             return;
         }
-        if (frames < frameNanos.length) frameNanos[frames++] = (int) Math.min(Integer.MAX_VALUE, now - lastFrame);
-        lastFrame = now;
         float secs = (now - benchStart) / 1e9f;
+        if (PROFILE && secs >= WARMUP) profileWanted = true;
+        if (secs >= WARMUP && frames < frameNanos.length)
+            frameNanos[frames++] = (int) Math.min(Integer.MAX_VALUE, now - lastFrame);
+        lastFrame = now;
         // CLIENTM_BENCH_SHOT=seconds: one screenshot that far into the benchmark (to compare renderers).
         String shotAt = System.getenv("CLIENTM_BENCH_SHOT");
         if (shotAt != null && !benchShot && secs >= Float.parseFloat(shotAt)) {
@@ -544,7 +553,7 @@ public final class ScreenshotTour {
             mc.thePlayer.setPosition(flyX + along, flyY, flyZ);
             mc.thePlayer.rotationYaw = mc.thePlayer.prevRotationYaw = secs < 10f ? -90f : 90f;
             mc.thePlayer.rotationPitch = mc.thePlayer.prevRotationPitch = 15f;
-            if (secs >= 20f) finishBench(secs);
+            if (secs >= 20f + WARMUP) finishBench(secs - WARMUP);
             return;
         }
         // Four exchanges a second: the camera player swings and is hit, the fighters swing, half of them are hit.
@@ -591,7 +600,7 @@ public final class ScreenshotTour {
         }
         mc.thePlayer.rotationYaw = mc.thePlayer.prevRotationYaw = baseYaw + secs * 18f;
         mc.thePlayer.rotationPitch = mc.thePlayer.prevRotationPitch = 10f;
-        if (secs >= 20f) finishBench(secs);
+        if (secs >= 20f + WARMUP) finishBench(secs - WARMUP);
     }
 
     private final java.util.List<net.minecraft.client.entity.EntityOtherPlayerMP> fighters = new java.util.ArrayList<>();
@@ -849,7 +858,85 @@ public final class ScreenshotTour {
             .setThunderTime(1000000);
     }
 
+    /**
+     * CLIENTM_BENCH_PROFILE: after the warm-up, Minecraft's own profiler times every named section of the frame, and
+     * the tree is logged and written to clientm-profile.txt when the benchmark ends. The profiler costs frames itself,
+     * so compare shares within one run, not its FPS with other runs.
+     */
+    private static final boolean PROFILE = System.getenv("CLIENTM_BENCH_PROFILE") != null;
+    private static boolean profileWanted, profileStarted;
+    private static long profileFrames;
+
+    /**
+     * Called at the end of every game loop, where no profiler section is open: switching the profiler on anywhere else
+     * leaves a section unclosed. Vanilla switches it off again in the middle of each loop (F3's chart is off), so it
+     * covers each loop's main part (ticks and the frame) and leaves out the display update that ends it.
+     */
+    public static void endOfGameLoop(net.minecraft.client.Minecraft mc) {
+        if (!profileWanted) return;
+        if (!profileStarted) {
+            profileStarted = true;
+            mc.mcProfiler.clearProfiling();
+        } else profileFrames++;
+        mc.mcProfiler.profilingEnabled = true;
+    }
+
+    private void dumpProfile() {
+        net.minecraft.profiler.Profiler prof = mc.mcProfiler;
+        profileWanted = false;
+        long rootNs = 0;
+        try {
+            java.lang.reflect.Field f = net.minecraft.profiler.Profiler.class.getDeclaredField("profilingMap");
+            f.setAccessible(true);
+            Object v = ((java.util.Map<?, ?>) f.get(prof)).get("root");
+            if (v instanceof Long) rootNs = (Long) v;
+        } catch (Throwable ignored) {}
+        double usPerFrame = profileFrames == 0 ? 0 : rootNs / 1e3 / profileFrames;
+        StringBuilder sb = new StringBuilder();
+        sb.append(
+            String.format(
+                java.util.Locale.ROOT,
+                "Profile of %s: %d frames, root %.1f us per frame%n",
+                System.getenv("CLIENTM_BENCH_LABEL"),
+                profileFrames,
+                usPerFrame));
+        dumpSection(prof, "root", 0, usPerFrame, sb);
+        ClientM.LOG.info(sb.toString());
+        try {
+            java.nio.file.Files.write(
+                new java.io.File(mc.mcDataDir, "clientm-profile.txt").toPath(),
+                sb.toString()
+                    .getBytes(java.nio.charset.StandardCharsets.UTF_8),
+                java.nio.file.StandardOpenOption.CREATE,
+                java.nio.file.StandardOpenOption.APPEND);
+        } catch (java.io.IOException e) {
+            ClientM.LOG.error("Could not write the profile", e);
+        }
+    }
+
+    private static void dumpSection(net.minecraft.profiler.Profiler prof, String path, int depth, double rootUs,
+        StringBuilder sb) {
+        if (depth > 8) return;
+        java.util.List<net.minecraft.profiler.Profiler.Result> list = prof.getProfilingData(path);
+        // The first entry is the section itself; the others are its parts, largest first.
+        for (int i = 1; i < list.size(); i++) {
+            net.minecraft.profiler.Profiler.Result r = list.get(i);
+            if (r.field_76330_b < 0.3) continue;
+            for (int d = 0; d <= depth; d++) sb.append("  ");
+            sb.append(
+                String.format(
+                    java.util.Locale.ROOT,
+                    "%-28s %6.2f%%  %7.1f us%n",
+                    r.field_76331_c,
+                    r.field_76330_b,
+                    r.field_76330_b / 100.0 * rootUs));
+            if (!"unspecified".equals(r.field_76331_c))
+                dumpSection(prof, path + "." + r.field_76331_c, depth + 1, rootUs, sb);
+        }
+    }
+
     private void finishBench(float secs) {
+        if (PROFILE) dumpProfile();
         benching = false;
         System.clearProperty("clientm.benching");
         int[] sorted = java.util.Arrays.copyOf(frameNanos, frames);

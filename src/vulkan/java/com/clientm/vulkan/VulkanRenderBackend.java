@@ -438,14 +438,18 @@ public final class VulkanRenderBackend extends RenderBackend {
     /** Angelica calls this once per game frame, after the game has drawn it: the frame is shown. */
     @Override
     public void onFrameEnd() {
+        long t0 = Stats.ON ? System.nanoTime() : 0;
         GLResources r = res();
         synchronized (r.lock) {
             r.ensureScreen();
             VulkanRenderer v = rnd();
             v.captureBeforePresent();
+            long t1 = Stats.ON ? System.nanoTime() : 0;
             r.dev.endFrame(v.takeShownScreen());
+            if (Stats.ON) Stats.endFrameNs += System.nanoTime() - t1;
             v.captureAfterPresent();
             v.frameShown();
+            if (Stats.ON) Stats.frameEndNs += System.nanoTime() - t0;
             if (Stats.ON) Stats.frame();
         }
     }

@@ -9,6 +9,7 @@
   "client": [
     "MixinItemStack",
     "MixinRenderGlobal_LyricsSky",
+    "MixinMinecraft_BenchProfile",
     "MixinRenderPlayer",
     "MixinRenderBiped",
     "MixinItemRenderer_GlintColor",
@@ -18,6 +19,7 @@
     "MixinGui_TexturedRect",
     "MixinRender_NametagBox",
     "MixinRendererLivingEntity_NametagBox",
+    "MixinRendererLivingEntity_NameCache",
     "MixinRender_NametagTile",
     "MixinRenderGlobal_NametagBatch",
     "MixinEntity_LightCache",

@@ -260,6 +260,29 @@ public class ModuleManager {
         ClientM.LOG.info("Applied ClientM's tuned defaults 2 (HUD caching off)");
     }
 
+    /**
+     * Third round of tuned defaults, applied once to existing installs too: HUD caching back on. Once ending the frame
+     * got cheaper, redrawing the HUD every frame cost more than the cache's full-screen composite (A/B in a fight at
+     * 1080p, five pairs: 2,164 FPS with it, 2,033 without).
+     */
+    private void applyTunedDefaults3() {
+        java.io.File marker = new java.io.File(Minecraft.getMinecraft().mcDataDir, "config/.clientm-tuned-defaults-3");
+        if (marker.exists()) return;
+        for (Module m : all) if (m.id.equals("hudcaching") && !m.enabled) m.setEnabled(true);
+        save();
+        try {
+            marker.getParentFile()
+                .mkdirs();
+            java.nio.file.Files.write(
+                marker.toPath(),
+                "ClientM switched HUD caching on here once (it gains FPS); you can switch it off.\n"
+                    .getBytes(java.nio.charset.StandardCharsets.UTF_8));
+        } catch (java.io.IOException e) {
+            ClientM.LOG.warn("Could not write {}: {}", marker, e.toString());
+        }
+        ClientM.LOG.info("Applied ClientM's tuned defaults 3 (HUD caching on)");
+    }
+
     @SubscribeEvent
     public void onClientTick(TickEvent.ClientTickEvent event) {
         if (event.phase != TickEvent.Phase.END) return;
@@ -285,6 +308,7 @@ public class ModuleManager {
             appliedOnJoin = true;
             applyTunedDefaults();
             applyTunedDefaults2();
+            applyTunedDefaults3();
             String reason = (String) vulkanGate("openGlReason");
             if (reason != null) chat(reason);
             chat(

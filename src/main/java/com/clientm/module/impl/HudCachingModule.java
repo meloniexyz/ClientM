@@ -16,12 +16,12 @@ public class HudCachingModule extends Module {
     private final IntSetting rate = add(new IntSetting("rate", "HUD updates per second", 30, 5, 60));
 
     public HudCachingModule() {
-        super("hudcaching", "HUD Caching", Category.PERFORMANCE, false);
+        super("hudcaching", "HUD Caching", Category.PERFORMANCE, true);
     }
 
     @Override
     public String description() {
-        return AngelicaBridge.available() ? "Off is faster with ClientM's HUD; may help with heavy HUD mods"
+        return AngelicaBridge.available() ? "Redraws the HUD a few times a second instead of every frame"
             : "Needs Angelica installed";
     }
 

@@ -8,6 +8,24 @@ final class Stats {
 
     static final boolean ON = System.getenv("CLIENTM_VK_STATS") != null;
     private static final Logger LOG = LogManager.getLogger("ClientM/Vulkan/Stats");
+    /** Time spent inside VulkanRenderer.draw, and frame time, since the last per-frame line. */
+    /**
+     * CLIENTM_VK_STATS: time in each step of a draw (start, pipeline lookup, dynamic state, vertices, descriptors, draw
+     * call, pipeline bind).
+     */
+    static final long[] partNs = new long[7];
+    static final String[] PART = { "start", "pipeline", "dynamic", "vertices", "descriptors", "drawcall", "bind" };
+    static long pipelineBinds;
+
+    static long part(int k, long since) {
+        long now = System.nanoTime();
+        partNs[k] += now - since;
+        return now;
+    }
+
+    static long drawNs, frameNs, frameEndNs, clearNs, endFrameNs, drainNs, handoffNs, submitNs, presentDoneNs,
+        beginFrameNs;
+    static volatile long handoffStart;
     static long begins, barriers, stagedWrites, bufferCopies, uploads, draws, clears, frames;
     /** Per frame, for explaining slow frames. */
     static long fPipelines, fImages, fBuffers, fStaged, fUploads, fFlushes, fFenceNs, fAcquireNs, fPresentNs, fSubmitNs;
@@ -26,6 +44,7 @@ final class Stats {
     static void frame() {
         long now = System.nanoTime();
         double ms = lastFrameNs == 0 ? 0 : (now - lastFrameNs) / 1e6;
+        if (lastFrameNs != 0) frameNs += now - lastFrameNs;
         lastFrameNs = now;
         boolean benching = System.getProperty("clientm.benching") != null;
         if (benching && ms > 0) {
@@ -80,6 +99,35 @@ final class Stats {
             uploads / f,
             draws / f,
             clears / f);
+        LOG.info(
+            "per frame: {} ms, of which {} ms inside the Vulkan renderer's draw ({}%)",
+            String.format("%.4f", frameNs / f / 1e6),
+            String.format("%.4f", drawNs / f / 1e6),
+            String.format("%.1f", frameNs == 0 ? 0 : 100.0 * drawNs / frameNs));
+        LOG.info(
+            "per frame: onFrameEnd {} us (device endFrame {} us: waiting for the present thread {} us, hand-off {} us), clear {} us (frame start {} us); present thread: submitted {} us and presented {} us after the hand-off",
+            String.format("%.1f", frameEndNs / f / 1e3),
+            String.format("%.1f", endFrameNs / f / 1e3),
+            String.format("%.1f", drainNs / f / 1e3),
+            String.format("%.1f", handoffNs / f / 1e3),
+            String.format("%.1f", clearNs / f / 1e3),
+            String.format("%.1f", beginFrameNs / f / 1e3),
+            String.format("%.1f", submitNs / f / 1e3),
+            String.format("%.1f", presentDoneNs / f / 1e3));
+        frameEndNs = clearNs = endFrameNs = drainNs = handoffNs = submitNs = presentDoneNs = beginFrameNs = 0;
+        StringBuilder parts = new StringBuilder("per frame, draw steps:");
+        for (int i = 0; i < partNs.length; i++) {
+            parts.append(' ')
+                .append(PART[i])
+                .append(' ')
+                .append(String.format("%.1f", partNs[i] / f / 1e3))
+                .append(" us");
+            partNs[i] = 0;
+        }
+        parts.append(String.format(" | pipeline binds %.1f", pipelineBinds / f));
+        pipelineBinds = 0;
+        LOG.info(parts.toString());
+        drawNs = frameNs = 0;
         begins = barriers = stagedWrites = bufferCopies = uploads = draws = clears = 0;
     }
 }
