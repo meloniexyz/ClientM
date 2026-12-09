@@ -57,6 +57,10 @@ public final class ScreenshotTour {
     @SubscribeEvent
     public void onTick(TickEvent.ClientTickEvent event) {
         if (event.phase != TickEvent.Phase.END) return;
+        if ("clientmenu".equals(System.getenv("CLIENTM_TOUR"))) {
+            clientMenuTour();
+            return;
+        }
         if ("menus".equals(System.getenv("CLIENTM_TOUR"))) {
             menusTour();
             return;
@@ -164,6 +168,32 @@ public final class ScreenshotTour {
         if (menuTicks == 76) mc.displayGuiScreen(new net.minecraft.client.gui.GuiControls(menusHome, mc.gameSettings));
         if (menuTicks == 86) shot("menus-4-controls");
         if (menuTicks == 92) mc.shutdown();
+    }
+
+    private int inWorldTicks;
+
+    /** CLIENTM_TOUR=clientmenu: makes a flat creative world, opens the ClientM menu in it, photographs it, quits. */
+    private void clientMenuTour() {
+        if (mc.thePlayer == null) {
+            if (!launched && mc.currentScreen instanceof com.clientm.gui.ClientMainMenu && ++menuTicks > 20) {
+                launched = true;
+                mc.gameSettings.pauseOnLostFocus = false;
+                mc.launchIntegratedServer(
+                    "ThemeTest",
+                    "ThemeTest",
+                    new net.minecraft.world.WorldSettings(
+                        1L,
+                        net.minecraft.world.WorldSettings.GameType.CREATIVE,
+                        false,
+                        false,
+                        net.minecraft.world.WorldType.FLAT));
+            }
+            return;
+        }
+        inWorldTicks++;
+        if (inWorldTicks == 120) mc.displayGuiScreen(new com.clientm.gui.ClientScreen());
+        if (inWorldTicks == 135) shot("clientmenu-0-grid");
+        if (inWorldTicks == 140) mc.shutdown();
     }
 
     private void shot(String name) {

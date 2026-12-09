@@ -660,8 +660,9 @@ ipcMain.handle('update-install', () => {
 // ---------------------------------------------------------------- window
 
 app.whenReady().then(() => {
-  // Developer aid: CLIENTM_UI=<page>.html opens another page from ui/ (a design being tried out).
-  const page = /^[\w-]+\.html$/.test(process.env.CLIENTM_UI || '') ? process.env.CLIENTM_UI : 'index.html';
+  // The themed, frameless page is the launcher. Developer aid: CLIENTM_UI=<page>.html opens another page from ui/
+// (index.html is the older plain page).
+  const page = /^[\w-]+\.html$/.test(process.env.CLIENTM_UI || '') ? process.env.CLIENTM_UI : 'craft.html';
   win = new BrowserWindow({
     width: 880,
     height: 540,

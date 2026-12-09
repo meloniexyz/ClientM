@@ -189,43 +189,37 @@ public class ClientScreen extends GuiScreen {
         return mx >= x && mx < x + w && my >= y && my < y + h;
     }
 
-    /** A rectangle with rounded corners (radius r of 1..3 pixels), made of non-overlapping rectangles. */
+    /** A block: square corners, as everywhere in the launcher's look (r is kept for the callers, unused). */
     private static void round(int x, int y, int w, int h, int r, int color) {
-        int x2 = x + w;
-        int y2 = y + h;
-        Gui.drawRect(x + r, y, x2 - r, y2, color);
-        for (int i = 0; i < r; i++) {
-            // Each column next to the middle is one pixel shorter at each end the nearer it is to the corner.
-            int inset = r - i == 1 ? 1 : r - i;
-            if (r >= 3 && i == r - 1) inset = 1;
-            Gui.drawRect(x + i, y + inset, x + i + 1, y2 - inset, color);
-            Gui.drawRect(x2 - i - 1, y + inset, x2 - i, y2 - inset, color);
-        }
+        Gui.drawRect(x, y, x + w, y + h, color);
     }
 
     /**
-     * A rounded box with a one-pixel border. The border is drawn as thin edges, not as a filled shape under the fill,
-     * so a see-through fill does not show the border colour through it.
+     * A square card with a one-pixel border and a heavier, darker bottom edge, like the launcher's wooden panels. The
+     * border is drawn as thin edges, not under the fill, so a see-through fill does not show it through.
      */
     private static void outlined(int x, int y, int w, int h, int r, int edge, int fill) {
-        round(x + 1, y + 1, w - 2, h - 2, Math.max(1, r - 1), fill);
-        Gui.drawRect(x + r, y, x + w - r, y + 1, edge);
-        Gui.drawRect(x + r, y + h - 1, x + w - r, y + h, edge);
-        Gui.drawRect(x, y + r, x + 1, y + h - r, edge);
-        Gui.drawRect(x + w - 1, y + r, x + w, y + h - r, edge);
-        if (r > 1) {
-            // corner pixels
-            Gui.drawRect(x + 1, y + 1, x + 2, y + 2, edge);
-            Gui.drawRect(x + w - 2, y + 1, x + w - 1, y + 2, edge);
-            Gui.drawRect(x + 1, y + h - 2, x + 2, y + h - 1, edge);
-            Gui.drawRect(x + w - 2, y + h - 2, x + w - 1, y + h - 1, edge);
-        }
+        Gui.drawRect(x + 1, y + 1, x + w - 1, y + h - 1, fill);
+        Gui.drawRect(x + 1, y + 1, x + w - 1, y + 2, 0x12FFFFFF);
+        Gui.drawRect(x, y, x + w, y + 1, edge);
+        Gui.drawRect(x, y + 1, x + 1, y + h, edge);
+        Gui.drawRect(x + w - 1, y + 1, x + w, y + h, edge);
+        Gui.drawRect(x, y + h - 1, x + w, y + h, Theme.opaque(Theme.WOOD_D));
+        Gui.drawRect(x + 1, y + h - 2, x + w - 1, y + h - 1, 0x30000000);
+    }
+
+    /** Faint plank lines over an area, as on the launcher's surfaces. */
+    private static void planks(int x, int y, int w, int h) {
+        for (int ly = y + 11; ly < y + h; ly += 12) Gui.drawRect(x, ly, x + w, ly + 1, Theme.alpha(Theme.WOOD, 0x12));
+        for (int lx = x + 35; lx < x + w; lx += 36) Gui.drawRect(lx, y, lx + 1, y + h, Theme.alpha(Theme.WOOD, 0x0B));
     }
 
     private static void toggle(int x, int y, boolean on) {
-        round(x, y, 18, 9, 3, on ? ACCENT : SWITCH_OFF);
-        int kx = on ? x + 10 : x + 2;
-        round(kx, y + 2, 6, 5, 2, on ? 0xFFFFFFFF : 0xFF8A8A96);
+        Gui.drawRect(x, y, x + 18, y + 9, on ? Theme.opaque(Theme.ACCENT_EDGE) : 0xFF000000);
+        Gui.drawRect(x + 1, y + 1, x + 17, y + 8, on ? ACCENT : SWITCH_OFF);
+        int kx = on ? x + 10 : x + 1;
+        Gui.drawRect(kx, y + 1, kx + 7, y + 8, on ? 0xFFFFFFFF : 0xFF8A8A96);
+        Gui.drawRect(kx, y + 7, kx + 7, y + 8, 0x40000000);
     }
 
     /** A small gear: an outlined square with notches, enough to read as "options" at this size. */
@@ -298,6 +292,8 @@ public class ClientScreen extends GuiScreen {
 
     @Override
     public void drawScreen(int mouseX, int mouseY, float partialTicks) {
+        // Faint fills (hover rows, plank lines) are below the alpha test's cut-off: switch it off for this screen
+        GL11.glDisable(GL11.GL_ALPHA_TEST);
         Gui.drawRect(0, 0, width, height, panelOpen ? 0x58000000 : 0x30000000);
         drawHud(mouseX, mouseY);
 
@@ -307,18 +303,28 @@ public class ClientScreen extends GuiScreen {
             round(bx, 6, 60, 16, 3, in(mouseX, mouseY, bx, 6, 60, 16) ? Theme.opaque(Theme.ACCENT_HI) : ACCENT);
             bold.draw("Mods", bx + (60 - bold.width("Mods")) / 2, 11, INK);
             f.drawShadowed(HUD_HINT, (width - f.width(HUD_HINT)) / 2, height - 11, TEXT_2);
+            GL11.glEnable(GL11.GL_ALPHA_TEST);
             return;
         }
         float t = Math.min(1f, (System.currentTimeMillis() - openedAt) / 140f);
         GL11.glPushMatrix();
         GL11.glTranslatef(0f, (1f - t) * (1f - t) * 8f, 0f);
+        // A soft accent glow around the panel, the panel with plank lines, and the accent strip along its top
+        Glow.draw(sx + sw / 2f, sy + sh / 2f, sw / 2f + 60, sh / 2f + 50, Theme.ACCENT, 0.22f);
+        Gui.drawRect(sx + 3, sy + sh, sx + sw + 3, sy + sh + 3, 0x70000000);
         outlined(sx, sy, sw, sh, 3, EDGE, GLASS);
-        Gui.drawRect(sx + RAIL_W, sy + 1, sx + RAIL_W + 1, sy + sh - 1, SPLIT);
+        Gui.drawRect(sx + 1, sy + 1, sx + RAIL_W, sy + sh - 2, Theme.over(0x06));
+        planks(sx + 1, sy + 3, sw - 2, sh - 5);
+        Gui.drawRect(sx, sy, sx + sw, sy + 1, Theme.opaque(Theme.ACCENT_HI));
+        Gui.drawRect(sx, sy + 1, sx + sw, sy + 2, ACCENT);
+        Gui.drawRect(sx, sy + 2, sx + sw, sy + 3, Theme.opaque(Theme.ACCENT_D));
+        Gui.drawRect(sx + RAIL_W, sy + 3, sx + RAIL_W + 1, sy + sh - 2, SPLIT);
         drawRail(mouseX, mouseY);
         if (view == View.GRID) drawGrid(mouseX, mouseY);
         else if (view == View.OPTIONS) drawOptions(mouseX, mouseY);
         else drawPresets(mouseX, mouseY);
         GL11.glPopMatrix();
+        GL11.glEnable(GL11.GL_ALPHA_TEST);
     }
 
     private void drawHud(int mouseX, int mouseY) {
@@ -387,12 +393,13 @@ public class ClientScreen extends GuiScreen {
             Category c = cats[i];
             boolean on = view != View.PRESETS && search.isEmpty() && c == category;
             if (on) {
-                round(x, y, w, CAT_ROW - 2, 2, PURPLE_TINT);
-                Gui.drawRect(x, y + 1, x + 2, y + CAT_ROW - 3, PURPLE);
+                // The chosen category: the raised accent block, glowing
+                Glow.draw(x + w / 2f, y + (CAT_ROW - 2) / 2f, w / 2f + 14, CAT_ROW, Theme.ACCENT, 0.35f);
+                MenuTheme.button(x, y, w, CAT_ROW - 2, 2);
             } else if (in(mouseX, mouseY, x, y, w, CAT_ROW - 2)) round(x, y, w, CAT_ROW - 2, 2, HOVER);
-            (on ? bold : f).draw(c == null ? "All mods" : c.label, x + 7, y + 3, on ? TEXT : TEXT_2);
+            (on ? bold : f).draw(c == null ? "All mods" : c.label, x + 7, y + 3, on ? 0xFFFFFF : TEXT_2);
             String n = Integer.toString(count(c));
-            text(n, x + w - 5 - f.width(n), y + 3, TEXT_3);
+            text(n, x + w - 5 - f.width(n), y + 3, on ? 0xFFFFFF : TEXT_3);
         }
 
         String[] links = { "Edit HUD layout", "Video presets" };
@@ -444,13 +451,20 @@ public class ClientScreen extends GuiScreen {
             if (y + TILE_H < gridY || y > gridY + gridH) continue;
             boolean hover = inGrid && in(mouseX, mouseY, x, y, tileW, TILE_H);
             boolean sel = m == selected;
+            if (hover || sel) Glow.draw(
+                x + tileW / 2f,
+                y + TILE_H / 2f,
+                tileW / 2f + 16,
+                TILE_H / 2f + 14,
+                Theme.ACCENT,
+                sel ? 0.30f : 0.18f);
             outlined(
                 x,
                 y,
                 tileW,
                 TILE_H,
                 3,
-                sel ? PURPLE : hover ? Theme.over(0x30) : TILE_EDGE,
+                sel || hover ? ACCENT : Theme.alpha(Theme.WOOD, 0x70),
                 hover ? Theme.opaque(Theme.TILE_HI) : TILE);
             bold.draw(bold.trim(m.name, tileW - 14), x + 7, y + 7, TEXT);
             String d = m.description();
