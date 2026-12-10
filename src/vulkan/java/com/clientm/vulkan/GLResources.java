@@ -649,6 +649,7 @@ final class GLResources {
             Barriers.full(cmd);
             try (MemoryStack stack = stackPush()) {
                 if (clearColor && color != null) {
+                    color.writes++;
                     VkClearColorValue value = VkClearColorValue.calloc(stack);
                     value.float32(0, rgba[0])
                         .float32(1, rgba[1])

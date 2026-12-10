@@ -138,6 +138,14 @@ public final class VulkanGate {
         return engaged ? VulkanDevice.gpuWaitNs : 0L;
     }
 
+    /**
+     * True when the cached HUD is pasted only where the HUD is (HudPaste): pasting it then costs the graphics card
+     * almost nothing, so HUD caching is worth keeping on even when the graphics card is the limit.
+     */
+    public static boolean cheapHudPaste() {
+        return engaged && !HudPaste.OFF;
+    }
+
     public static boolean isEngaged() {
         return engaged;
     }

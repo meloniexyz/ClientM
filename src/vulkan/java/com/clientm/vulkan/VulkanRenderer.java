@@ -114,6 +114,13 @@ final class VulkanRenderer {
     private final VulkanDevice dev;
     private final GLResources res;
     private final VulkanShaders shaders;
+    private HudPaste hudPasteInstance;
+
+    private HudPaste hudPaste() {
+        if (hudPasteInstance == null) hudPasteInstance = new HudPaste(dev, this);
+        return hudPasteInstance;
+    }
+
     private final Map<PipelineKey, Long> pipelines = new HashMap<>();
     private final Map<Long, Long> samplers = new HashMap<>();
     private GLResources.GLTexture blank;
@@ -295,6 +302,7 @@ final class VulkanRenderer {
             }
             if (Stats.ON) dev.stamp("pass begin barrier");
             vkCmdBeginRendering(cmd, info);
+            for (VulkanImage img : t.colors) img.writes++;
             if (Stats.ON) dev.stamp(
                 framebuffer == 0 ? "pass screen"
                     : "pass fb " + t.width + "x" + t.height + (t.depth != null ? "+depth" : ""));
@@ -450,6 +458,13 @@ final class VulkanRenderer {
                 if (droppingScreenCopy) return;
                 if (screenSource != null) materializeScreen();
                 else applyScreenClear();
+            }
+            if (p.hudPaste && kind == DRAW_ARRAYS && count == 3 && first == 0) {
+                VulkanShaders.Uniform tu = p.uniforms.get("u_Texture");
+                GLResources.GLTexture tex = tu == null ? null
+                    : res.textures.get(c.boundTextures[Math.max(0, Math.min(GLResources.UNITS - 1, tu.unit))]);
+                count = hudPaste().vertices(p, tex == null ? null : tex.image);
+                if (count == 0) return; // no HUD at all
             }
             blank(); // created before rendering starts: creating an image ends rendering
             if (res.hasPendingUploads() && samplesPending(c, p)) res.flushUploads();

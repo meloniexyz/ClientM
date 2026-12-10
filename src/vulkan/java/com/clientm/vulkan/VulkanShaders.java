@@ -57,6 +57,8 @@ final class VulkanShaders {
         ShaderManager.StageReflection reflection;
         boolean compiled;
         String log = "";
+        /** Angelica's HUD composite fragment shader / the full-screen vertex shader patched to draw rectangles. */
+        boolean hudComposite, rectVertex;
 
         GLShader(int id, int type) {
             this.id = id;
@@ -110,6 +112,9 @@ final class VulkanShaders {
         Uniform[] vsSamplerUniforms = new Uniform[0], fsSamplerUniforms = new Uniform[0];
         /** Where this program's value blocks were last written in the per-frame ring, and in which frame. */
         long vsRingOffset = -1, fsRingOffset = -1, ringFrame = -1, ringBuffer;
+
+        /** The HUD composite drawn through the rectangle vertex shader (see HudPaste). */
+        boolean hudPaste;
 
         GLProgram(int id) {
             this.id = id;
@@ -228,12 +233,49 @@ final class VulkanShaders {
         return raw.replace(line, line + "\n    if (fragColor.a <= 0.0) discard;");
     }
 
+    /** Uniforms the patched full-screen vertex shader reads (see {@link #rectVertex}). */
+    static final String RECTS = "u_ClientmRects", RECT_COUNT = "u_ClientmRectCount";
+    static final int MAX_RECTS = 64;
+
+    /**
+     * Angelica's full-screen vertex shader (one triangle covering the screen, used by the HUD composite and the
+     * panorama blur) gets an optional list of rectangles: with a count above 0 it draws two triangles per rectangle
+     * instead, each covering only that part of the screen. The count is 0 unless ClientM sets it, so the shader
+     * draws exactly what it did before for everything else. See HudPaste.
+     */
+    static String rectVertex(String raw) {
+        String line = "v_TexCoord = vec2((gl_VertexID << 1) & 2, gl_VertexID & 2);";
+        if (!raw.contains(line) || !raw.contains("out vec2 v_TexCoord;") || raw.contains(RECTS)) return raw;
+        String body = "if (" + RECT_COUNT
+            + " > 0) {\n"
+            + "        vec4 r = "
+            + RECTS
+            + "[gl_VertexID / 6];\n"
+            + "        int k = gl_VertexID % 6;\n"
+            + "        v_TexCoord = vec2(k == 1 || k == 2 || k == 4 ? r.z : r.x, k == 2 || k == 4 || k == 5 ? r.w : r.y);\n"
+            + "    } else {\n"
+            + "        "
+            + line
+            + "\n"
+            + "    }";
+        return raw
+            .replace(
+                "out vec2 v_TexCoord;",
+                "out vec2 v_TexCoord;\nuniform vec4 " + RECTS + "[" + MAX_RECTS + "];\nuniform int " + RECT_COUNT + ";")
+            .replace(line, body);
+    }
+
     void compile(GLShader s) {
         long t0 = System.nanoTime();
         loadCache();
         String raw = s.source;
         if (!raw.isEmpty() && raw.charAt(raw.length() - 1) == 0) raw = raw.substring(0, raw.length() - 1);
-        raw = hudComposite(raw);
+        String patched = hudComposite(raw);
+        s.hudComposite = !patched.equals(raw);
+        raw = patched;
+        patched = rectVertex(raw);
+        s.rectVertex = !patched.equals(raw);
+        raw = patched;
         String key = cacheKey(raw, s.type);
         byte[] cached = key == null ? null : CACHED_SPIRV.get(key);
         if (cached != null && cached.length >= 20 && cached.length % 4 == 0) {
@@ -324,6 +366,9 @@ final class VulkanShaders {
         p.byLocation.clear();
         for (ShaderManager.UboMember m : p.vsReflection.uboMembers()) member(p, m, true);
         for (ShaderManager.UboMember m : p.fsReflection.uboMembers()) member(p, m, false);
+        p.hudPaste = p.fs.hudComposite && p.vs.rectVertex
+            && p.uniforms.containsKey(RECTS)
+            && p.uniforms.containsKey(RECT_COUNT);
         p.vsSamplers = new ArrayList<>(p.vsReflection.samplerNames());
         p.fsSamplers = new ArrayList<>(p.fsReflection.samplerNames());
         for (String name : p.vsSamplers) sampler(p, name);

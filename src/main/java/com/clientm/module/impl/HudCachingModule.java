@@ -76,6 +76,13 @@ public class HudCachingModule extends Module {
             if (!cachingOn) apply();
             return;
         }
+        if (cheapPaste()) {
+            // The paste costs almost nothing on ClientM's Vulkan renderer, so caching is always the faster choice
+            // (2026-12-10, fight benchmark: old full paste with auto switching 2909 FPS, cheap paste with caching
+            // kept on 2982 FPS, three pairs).
+            if (!cachingOn) apply();
+            return;
+        }
         long waited = gpuWaitNanos();
         if (waited < 0) return; // not on Vulkan: keep caching
         long now = System.nanoTime();
@@ -99,6 +106,21 @@ public class HudCachingModule extends Module {
             want ? "back on" : "off",
             String.format("%.1f", share * 100));
         AngelicaBridge.setStatic(CONFIG, "hudCachingActive", want);
+    }
+
+    private static Boolean cheap;
+
+    private static boolean cheapPaste() {
+        if (cheap == null) {
+            try {
+                cheap = (Boolean) Class.forName("com.clientm.vulkan.VulkanGate")
+                    .getMethod("cheapHudPaste")
+                    .invoke(null);
+            } catch (Throwable t) {
+                cheap = false;
+            }
+        }
+        return cheap;
     }
 
     /** The Vulkan renderer's total wait for the graphics card, or -1 when it is not running. */

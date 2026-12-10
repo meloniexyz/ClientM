@@ -32,6 +32,9 @@ final class VulkanImage {
      */
     volatile boolean topDown;
 
+    /** Bumped whenever drawing into this image begins or it is cleared (see HudPaste). */
+    int writes;
+
     /** An upload into this image is queued and not recorded yet (see GLResources.flushUploads). */
     boolean pendingUpload;
     long image, memory, view;
