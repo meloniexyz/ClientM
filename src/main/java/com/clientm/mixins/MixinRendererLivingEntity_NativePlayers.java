@@ -31,6 +31,7 @@ import org.spongepowered.asm.mixin.injection.Inject;
 import org.spongepowered.asm.mixin.injection.callback.CallbackInfo;
 
 import com.clientm.render.players.EventGate;
+import com.clientm.render.players.NativeItems;
 import com.clientm.render.players.NativePlayers;
 
 /**
@@ -142,7 +143,7 @@ public abstract class MixinRendererLivingEntity_NativePlayers {
             }
             if (p.getArrowCountInEntity() > 0) renderArrowsStuckInEntity(p, partialTicks);
             ItemStack held = p.inventory.getCurrentItem();
-            if (held != null && renderItem) clientm$heldItem(renderer, p, held);
+            if (held != null && renderItem) clientm$heldItem(renderer, p, held, partialTicks);
             if (EventGate.specialsPost) {
                 MinecraftForge.EVENT_BUS.post(new RenderPlayerEvent.Specials.Post(p, renderer, partialTicks));
             }
@@ -153,8 +154,9 @@ public abstract class MixinRendererLivingEntity_NativePlayers {
         }
     }
 
-    /** RenderPlayer.renderEquippedItems' held item part, unchanged. */
-    private void clientm$heldItem(RenderPlayer renderer, AbstractClientPlayer p, ItemStack itemstack1) {
+    /** RenderPlayer.renderEquippedItems' held item part; flat items go to NativeItems instead of ItemRenderer. */
+    private void clientm$heldItem(RenderPlayer renderer, AbstractClientPlayer p, ItemStack itemstack1,
+        float partialTicks) {
         GL11.glPushMatrix();
         renderer.modelBipedMain.bipedRightArm.postRender(0.0625F);
         GL11.glTranslatef(-0.0625F, 0.4375F, 0.0625F);
@@ -233,6 +235,11 @@ public abstract class MixinRendererLivingEntity_NativePlayers {
                 GL11.glColor4f((i >> 16 & 255) / 255.0F, (i >> 8 & 255) / 255.0F, (i & 255) / 255.0F, 1.0F);
                 rm.itemRenderer.renderItem(p, itemstack1, k);
             }
+        } else if (NativeItems.handles(p, itemstack1)) {
+            int k = itemstack1.getItem()
+                .getColorFromItemStack(itemstack1, 0);
+            int light = p.isBurning() ? 15728880 : p.getBrightnessForRender(partialTicks);
+            NativeItems.add(p, itemstack1, k, light % 65536, light / 65536);
         } else {
             int k = itemstack1.getItem()
                 .getColorFromItemStack(itemstack1, 0);

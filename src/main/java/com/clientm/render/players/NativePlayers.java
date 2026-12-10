@@ -120,6 +120,7 @@ public final class NativePlayers {
     }
 
     private static void clearFrame() {
+        NativeItems.clearFrame();
         for (Group g : order) g.count = 0;
         order.clear();
         glint.count = 0;
@@ -475,6 +476,7 @@ public final class NativePlayers {
     private static int uView, uProj, uMode, uGlintColor, uFogMode, uFogParams, uFogColor;
     private static FloatBuffer upload = BufferUtils.createFloatBuffer(F * 256);
     private static final FloatBuffer mat = BufferUtils.createFloatBuffer(16);
+    private static final FloatBuffer proj = BufferUtils.createFloatBuffer(16);
     private static final FloatBuffer fogColor = BufferUtils.createFloatBuffer(16);
     private static final ByteBuffer flag = BufferUtils.createByteBuffer(16);
     private static final float[] glintRgb = new float[3];
@@ -581,15 +583,7 @@ public final class NativePlayers {
         if (program != 0) return true;
         if (failedInit) return false;
         try {
-            int vs = shader(GL20.GL_VERTEX_SHADER, VERT);
-            int fs = shader(GL20.GL_FRAGMENT_SHADER, FRAG);
-            int p = GL20.glCreateProgram();
-            GL20.glAttachShader(p, vs);
-            GL20.glAttachShader(p, fs);
-            GL20.glLinkProgram(p);
-            if (GL20.glGetProgrami(p, GL20.GL_LINK_STATUS) == GL11.GL_FALSE) {
-                throw new IllegalStateException("link failed: " + GL20.glGetProgramInfoLog(p, 4096));
-            }
+            int p = link(VERT);
             uView = GL20.glGetUniformLocation(p, "u_View");
             uProj = GL20.glGetUniformLocation(p, "u_Proj");
             uMode = GL20.glGetUniformLocation(p, "u_Mode");
@@ -597,11 +591,6 @@ public final class NativePlayers {
             uFogMode = GL20.glGetUniformLocation(p, "u_FogMode");
             uFogParams = GL20.glGetUniformLocation(p, "u_FogParams");
             uFogColor = GL20.glGetUniformLocation(p, "u_FogColor");
-            int prev = GL11.glGetInteger(GL20.GL_CURRENT_PROGRAM);
-            GL20.glUseProgram(p);
-            GL20.glUniform1i(GL20.glGetUniformLocation(p, "u_Tex"), 0);
-            GL20.glUniform1i(GL20.glGetUniformLocation(p, "u_Lightmap"), 1);
-            GL20.glUseProgram(prev);
 
             // The unit cube: 6 faces x 2 triangles, each vertex { corner xyz, face } { uv coefficients } { normal }.
             FloatBuffer cube = BufferUtils.createFloatBuffer(36 * 12);
@@ -653,6 +642,28 @@ public final class NativePlayers {
         }
     }
 
+    /**
+     * A program from the given vertex shader and this renderer's fragment shader, samplers set (0 = texture, 1 =
+     * lightmap).
+     */
+    static int link(String vert) {
+        int vs = shader(GL20.GL_VERTEX_SHADER, vert);
+        int fs = shader(GL20.GL_FRAGMENT_SHADER, FRAG);
+        int p = GL20.glCreateProgram();
+        GL20.glAttachShader(p, vs);
+        GL20.glAttachShader(p, fs);
+        GL20.glLinkProgram(p);
+        if (GL20.glGetProgrami(p, GL20.GL_LINK_STATUS) == GL11.GL_FALSE) {
+            throw new IllegalStateException("link failed: " + GL20.glGetProgramInfoLog(p, 4096));
+        }
+        int prev = GL11.glGetInteger(GL20.GL_CURRENT_PROGRAM);
+        GL20.glUseProgram(p);
+        GL20.glUniform1i(GL20.glGetUniformLocation(p, "u_Tex"), 0);
+        GL20.glUniform1i(GL20.glGetUniformLocation(p, "u_Lightmap"), 1);
+        GL20.glUseProgram(prev);
+        return p;
+    }
+
     private static int shader(int type, String source) {
         int s = GL20.glCreateShader(type);
         GL20.glShaderSource(s, source);
@@ -665,7 +676,7 @@ public final class NativePlayers {
 
     /** Draws everything gathered since begin(). Called once the world's entities are done. */
     public static void flush() {
-        if (total == 0) {
+        if (total == 0 && !NativeItems.any()) {
             clearFrame();
             return;
         }
@@ -705,31 +716,30 @@ public final class NativePlayers {
         int blendDst = GL11.glGetInteger(GL11.GL_BLEND_DST);
 
         GL15.glBindBuffer(GL15.GL_ARRAY_BUFFER, instanceVbo);
-        GL15.glBufferData(GL15.GL_ARRAY_BUFFER, upload, GL15.GL_STREAM_DRAW);
+        if (total > 0) GL15.glBufferData(GL15.GL_ARRAY_BUFFER, upload, GL15.GL_STREAM_DRAW);
         GL20.glUseProgram(program);
         GL30.glBindVertexArray(vao);
 
         mat.clear();
         GL11.glGetFloat(GL11.GL_MODELVIEW_MATRIX, mat);
         GL20.glUniformMatrix4(uView, false, mat);
-        mat.clear();
-        GL11.glGetFloat(GL11.GL_PROJECTION_MATRIX, mat);
-        GL20.glUniformMatrix4(uProj, false, mat);
+        proj.clear();
+        GL11.glGetFloat(GL11.GL_PROJECTION_MATRIX, proj);
+        GL20.glUniformMatrix4(uProj, false, proj);
+        float fogMode = 0, fs = 0, fe = 0, fd = 0;
+        fogColor.clear();
         if (GL11.glIsEnabled(GL11.GL_FOG)) {
             int mode = GL11.glGetInteger(GL11.GL_FOG_MODE);
-            GL20.glUniform1f(uFogMode, mode == GL11.GL_EXP ? 2 : mode == GL11.GL_EXP2 ? 3 : 1);
-            GL20.glUniform4f(
-                uFogParams,
-                GL11.glGetFloat(GL11.GL_FOG_START),
-                GL11.glGetFloat(GL11.GL_FOG_END),
-                GL11.glGetFloat(GL11.GL_FOG_DENSITY),
-                0);
-            fogColor.clear();
+            fogMode = mode == GL11.GL_EXP ? 2 : mode == GL11.GL_EXP2 ? 3 : 1;
+            fs = GL11.glGetFloat(GL11.GL_FOG_START);
+            fe = GL11.glGetFloat(GL11.GL_FOG_END);
+            fd = GL11.glGetFloat(GL11.GL_FOG_DENSITY);
             GL11.glGetFloat(GL11.GL_FOG_COLOR, fogColor);
-            GL20.glUniform4f(uFogColor, fogColor.get(0), fogColor.get(1), fogColor.get(2), 1);
-        } else {
-            GL20.glUniform1f(uFogMode, 0);
         }
+        GL20.glUniform1f(uFogMode, fogMode);
+        GL20.glUniform4f(uFogParams, fs, fe, fd, 0);
+        GL20.glUniform4f(uFogColor, fogColor.get(0), fogColor.get(1), fogColor.get(2), 1);
+        GlintModule.armourGlintColour(glintRgb);
 
         Minecraft mc = Minecraft.getMinecraft();
         GL13.glActiveTexture(GL13.GL_TEXTURE1);
@@ -751,7 +761,6 @@ public final class NativePlayers {
             GL31.glDrawArraysInstanced(GL11.GL_TRIANGLES, 0, 36, g.count);
         }
         if (glint.count > 0) {
-            GlintModule.armourGlintColour(glintRgb);
             GL20.glUniform3f(uGlintColor, glintRgb[0], glintRgb[1], glintRgb[2]);
             GL20.glUniform1f(uMode, 1);
             mc.getTextureManager()
@@ -762,7 +771,11 @@ public final class NativePlayers {
             GL11.glDepthMask(false);
             point(glint.base);
             GL31.glDrawArraysInstanced(GL11.GL_TRIANGLES, 0, 36, glint.count);
+            GL11.glDisable(GL11.GL_BLEND);
+            GL11.glDepthFunc(GL11.GL_LEQUAL);
+            GL11.glDepthMask(true);
         }
+        NativeItems.draw(mat, proj, fogMode, fs, fe, fd, fogColor.get(0), fogColor.get(1), fogColor.get(2), glintRgb);
         if (!loggedActive) {
             loggedActive = true;
             ClientM.LOG.info("Native player rendering is drawing ({} boxes on the first frame)", total);
