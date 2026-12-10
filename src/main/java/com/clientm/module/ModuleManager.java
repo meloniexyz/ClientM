@@ -165,10 +165,6 @@ public class ModuleManager {
     public void onRenderTick(TickEvent.RenderTickEvent event) {
         if (event.phase != TickEvent.Phase.START) return;
         com.clientm.render.NametagCache.frameStart();
-        // #if MC189
-        // #else
-        com.clientm.module.impl.HitFixModule.frame();
-        // #endif
     }
 
     private int shaderCheck;

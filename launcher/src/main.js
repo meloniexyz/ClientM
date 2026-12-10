@@ -44,6 +44,16 @@ function rendererFile() {
   return path.join(root, 'game', 'config', 'clientm-renderer.txt');
 }
 
+/** True when Angelica's own setting asks for its SDL renderer (the game's "Vulkan (Angelica)" choice). */
+function angelicaSdlChosen(gameDir) {
+  try {
+    const cfg = fs.readFileSync(path.join(gameDir, 'config', 'angelica-modules.cfg'), 'utf8');
+    return /^\s*S:renderBackend=SDL_GPU\s*$/m.test(cfg);
+  } catch (e) {
+    return false;
+  }
+}
+
 /** The looks the launcher offers; the mod knows the same names. */
 const THEMES = ['clientm', 'oak', 'deepslate', 'nether', 'end', 'ocean', 'cherry', 'birch', 'taiga'];
 
@@ -508,6 +518,12 @@ ipcMain.handle('play', async (e, opts) => {
     fs.mkdirSync(path.join(inst.gameDir, 'config'), { recursive: true });
     fs.writeFileSync(path.join(inst.gameDir, 'config', 'clientm-renderer.txt'), s.renderer + '\n');
   }
+  const flags = jvmFlags(m);
+  // OpenGL chosen: without this, Angelica can still start its SDL renderer (Vulkan) in front of OpenGL. The game's
+  // "Vulkan (Angelica)" choice is OpenGL here plus Angelica's own SDL_GPU setting, and only that keeps SDL.
+  if (m.id === '1.7.10' && s.renderer === 'opengl' && !angelicaSdlChosen(inst.gameDir)) {
+    flags.push('-Dangelica.sdlgpu.enable=false');
+  }
   // The game may ask to be started again (its Renderer setting: "Restart game"). It leaves this note and closes.
   const restartNote = path.join(inst.gameDir, 'config', 'clientm-restart.txt');
   fs.rmSync(restartNote, { force: true });
@@ -515,7 +531,7 @@ ipcMain.handle('play', async (e, opts) => {
   // The game's loading screen, title screen and ClientM menu take the launcher's theme (Theme.java).
   env.CLIENTM_THEME = THEMES.includes(s.theme) ? s.theme : 'clientm';
   send('progress', { text: 'Starting Minecraft ' + m.id, fraction: 1 });
-  game = launch(inst, session, { heapGb: s.heapGb, jvmFlags: jvmFlags(m), env });
+  game = launch(inst, session, { heapGb: s.heapGb, jvmFlags: flags, env });
   game.on('exit', (code) => {
     game = null;
     if (env.CLIENTM_ACCOUNTS) fs.rmSync(env.CLIENTM_ACCOUNTS, { force: true });
