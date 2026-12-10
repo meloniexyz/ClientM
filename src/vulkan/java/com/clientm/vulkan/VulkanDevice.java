@@ -540,12 +540,20 @@ final class VulkanDevice {
     }
 
     /** The window's size in pixels, which the game's screen image follows. */
+    private final int[] pixels = new int[2];
+    private long pixelsFrame = -1;
+
+    /** The window's size in pixels, asked of SDL once per frame (it is asked for many times a frame). */
     int[] windowPixels() {
+        if (pixelsFrame == frameNumber) return pixels;
         try (MemoryStack stack = stackPush()) {
             IntBuffer w = stack.mallocInt(1), h = stack.mallocInt(1);
             SDLVideo.SDL_GetWindowSizeInPixels(window, w, h);
-            return new int[] { Math.max(1, w.get(0)), Math.max(1, h.get(0)) };
+            pixels[0] = Math.max(1, w.get(0));
+            pixels[1] = Math.max(1, h.get(0));
         }
+        pixelsFrame = frameNumber;
+        return pixels;
     }
 
     void windowChanged() {
