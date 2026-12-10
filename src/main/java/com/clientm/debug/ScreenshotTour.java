@@ -1357,6 +1357,10 @@ public final class ScreenshotTour {
                 break;
             case 10:
                 shot("10-settings-hudcaching");
+                screen.showSettings(module("particles"));
+                break;
+            case 11:
+                shot("11-settings-particles");
                 break;
             default:
                 ClientM.LOG.info("Screenshot tour finished");

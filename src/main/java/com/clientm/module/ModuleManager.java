@@ -36,6 +36,7 @@ import com.clientm.module.impl.KeystrokesModule;
 import com.clientm.module.impl.LightCacheModule;
 import com.clientm.module.impl.NametagCacheModule;
 import com.clientm.module.impl.NoFogModule;
+import com.clientm.module.impl.ParticlesModule;
 import com.clientm.module.impl.PerformanceModule;
 import com.clientm.module.impl.PotionStatusModule;
 import com.clientm.module.impl.ScoreboardModule;
@@ -108,6 +109,7 @@ public class ModuleManager {
         register(new NametagCacheModule());
         register(new LightCacheModule());
         register(new FastParticlesModule());
+        register(new ParticlesModule());
         register(new com.clientm.module.impl.BorderlessFullscreenModule());
         register(new com.clientm.module.impl.HitFixModule());
         register(new com.clientm.module.impl.CustomSkiesModule());

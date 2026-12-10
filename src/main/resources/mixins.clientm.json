@@ -13,6 +13,7 @@
     "AccessorModelBox",
     "AccessorEntityRenderer_Lightmap",
     "AccessorNetworkManager_Received",
+    "MixinEffectRenderer_Amount",
     "MixinMinecraft_NoYield",
     "MixinRenderGlobal_NativePlayers",
     "MixinRendererLivingEntity_NativePlayers",
