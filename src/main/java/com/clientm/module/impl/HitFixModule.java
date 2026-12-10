@@ -4,6 +4,7 @@ import net.minecraft.client.network.NetHandlerPlayClient;
 import net.minecraft.network.NetworkManager;
 
 import com.clientm.ClientM;
+import com.clientm.mixins.AccessorNetworkManager_Received;
 import com.clientm.module.Category;
 import com.clientm.module.Module;
 import com.clientm.setting.BoolSetting;
@@ -54,6 +55,9 @@ public class HitFixModule extends Module {
             if (handler == null) return;
             NetworkManager network = handler.getNetworkManager();
             if (network == null || !network.isChannelOpen()) return;
+            // Most frames have nothing waiting; the full handling would still flush the connection every frame.
+            if (((AccessorNetworkManager_Received) network).clientm$getReceivedPackets()
+                .isEmpty()) return;
             network.processReceivedPackets();
             if (!logged) {
                 logged = true;

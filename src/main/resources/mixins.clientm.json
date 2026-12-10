@@ -12,6 +12,8 @@
     "MixinMinecraft_BenchProfile",
     "AccessorModelBox",
     "AccessorEntityRenderer_Lightmap",
+    "AccessorNetworkManager_Received",
+    "MixinMinecraft_NoYield",
     "MixinRenderGlobal_NativePlayers",
     "MixinRendererLivingEntity_NativePlayers",
     "MixinMinecraft_HitFix",
