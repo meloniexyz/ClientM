@@ -133,6 +133,11 @@ public final class VulkanGate {
             .setVSyncMode(com.gtnewhorizons.angelica.glsm.backend.VSyncMode.OFF);
     }
 
+    /** Nanoseconds the game has waited for the graphics card so far (0 on OpenGL). See VulkanDevice.gpuWaitNs. */
+    public static long gpuWaitNanos() {
+        return engaged ? VulkanDevice.gpuWaitNs : 0L;
+    }
+
     public static boolean isEngaged() {
         return engaged;
     }

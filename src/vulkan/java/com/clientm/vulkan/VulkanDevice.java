@@ -756,6 +756,12 @@ final class VulkanDevice {
         deferred[slot].add(action);
     }
 
+    /**
+     * Total time the game has waited for the graphics card to finish an earlier frame, in nanoseconds. A large share
+     * of the frame means the graphics card, not the CPU, is what limits the frame rate.
+     */
+    static volatile long gpuWaitNs;
+
     private void beginFrame() {
         long tb = Stats.ON ? System.nanoTime() : 0;
         beginFrameTimed();
@@ -772,9 +778,11 @@ final class VulkanDevice {
         }
         slot = (int) (frameNumber % FRAMES_IN_FLIGHT);
         if (slotFrame[slot] > submittedFrame) drainSubmits();
-        long t0 = Stats.ON ? System.nanoTime() : 0;
+        long t0 = System.nanoTime();
         vkWaitForFences(device, frameDone[slot], true, Long.MAX_VALUE);
-        if (Stats.ON) Stats.fFenceNs += System.nanoTime() - t0;
+        long waited = System.nanoTime() - t0;
+        if (Stats.ON) Stats.fFenceNs += waited;
+        gpuWaitNs += waited;
         completedFrame = Math.max(completedFrame, slotFrame[slot]);
         List<Runnable> work = deferred[slot];
         if (!work.isEmpty()) {
