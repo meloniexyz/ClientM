@@ -8,14 +8,15 @@ A performance-focused PvP client for Minecraft 1.7.10, built as a Forge mod on t
 | Folder | What it is |
 |---|---|
 | `src/` | The ClientM mod: HUD mods (FPS, CPS, coordinates, keystrokes, potion and armour status), toggle sprint, enchant glint and hit colour customisers, video presets from Potato to Fancy, and the Right Shift menu |
-| `launcher/` | The ClientM launcher (Electron). It downloads Minecraft 1.7.10, Forge, Java 21, Angelica and the other mods, then starts the game with the best-measured settings |
+| `launcher/` | The ClientM launcher (Electron). It downloads Minecraft 1.7.10, Forge, Java 25, Angelica and the other mods, then starts the game with the best-measured settings |
 | `mockups/` | Menu design mockups |
 
 ## Default setup
 
-The launcher and the `runClient21` Gradle task both start the game on Java 21 with LWJGL 3 (through lwjgl3ify), on
-OpenGL, with a fixed 3 GB heap and tuned G1 flags. In benchmarks on a Ryzen 5 3600 / GTX 1660 SUPER this matched
-Java 8's average FPS and gave clearly higher 1% lows. Angelica's experimental Vulkan renderer measured slower and is
+The launcher and the `runClient25` Gradle task both start the game on Java 25 with LWJGL 3 (through lwjgl3ify), with a
+fixed 3 GB heap and tuned G1 flags. In benchmarks on a Ryzen 5 3600 / GTX 1660 SUPER, Java 21 matched Java 8's
+average FPS with clearly higher 1% lows, and Java 25 then beat Java 21 on smoothness (2026-12-10, fight benchmark:
+about 9% higher 1% lows, 40% higher 0.1% lows, same average). Angelica's experimental Vulkan renderer measured slower and is
 left off.
 
 ## Building
@@ -40,7 +41,7 @@ The installer is written to `launcher/dist/ClientM-Setup-<version>.exe`.
 ## Prism Launcher pack
 
 Each release also has `ClientM-Prism-<version>.zip`, a ready-made instance for Prism Launcher (or MultiMC), which
-handles the Microsoft sign-in itself. In Prism: Add Instance, Import, pick the zip. Then choose a Java 21 for the
+handles the Microsoft sign-in itself. In Prism: Add Instance, Import, pick the zip. Then choose a Java 25 (21 also works) for the
 instance under Settings > Java. The pack does not update itself; import the new zip, or replace `ClientM.jar` in the
 instance's mods folder.
 

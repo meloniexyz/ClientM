@@ -3,7 +3,7 @@
 // Java flags and the server-compatibility setting added. Prism handles the Microsoft sign-in.
 //
 //   node scripts/build-prism-pack.js
-//   CLIENTM_PRISM_JAVA="C:/path/to/javaw.exe" node scripts/build-prism-pack.js   (pin a Java 21 for this PC)
+//   CLIENTM_PRISM_JAVA="C:/path/to/javaw.exe" node scripts/build-prism-pack.js   (pin a Java 25 for this PC)
 //
 // Run `gradlew build` and `npm run copy-mod` first so resources/mods/ClientM.jar is current.
 const fs = require('fs');
@@ -84,7 +84,7 @@ async function download(item, name) {
     'InstanceType=OneSix',
     'name=ClientM',
     'iconKey=default',
-    `notes=ClientM ${version}. Minecraft 1.7.10 with Forge and LWJGL 3. Needs Java 21: pick one under Settings > Java.`,
+    `notes=ClientM ${version}. Minecraft 1.7.10 with Forge and LWJGL 3. Needs Java 21 or newer; Java 25 runs smoothest. Pick one under Settings > Java.`,
     // Minecraft 1.7.10 officially wants Java 8; this pack runs on 17 or newer, so skip that check.
     'IgnoreJavaCompatibility=true',
     'OverrideMemory=true',
