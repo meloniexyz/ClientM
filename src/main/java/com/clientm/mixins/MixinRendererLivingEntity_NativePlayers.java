@@ -30,6 +30,7 @@ import org.spongepowered.asm.mixin.injection.At;
 import org.spongepowered.asm.mixin.injection.Inject;
 import org.spongepowered.asm.mixin.injection.callback.CallbackInfo;
 
+import com.clientm.render.players.Affine;
 import com.clientm.render.players.EventGate;
 import com.clientm.render.players.NativeItems;
 import com.clientm.render.players.NativePlayers;
@@ -109,6 +110,16 @@ public abstract class MixinRendererLivingEntity_NativePlayers {
 
     /** Arrows and the held item, as RenderPlayer.renderEquippedItems draws them, under the player's matrix. */
     private void clientm$equipped(RenderPlayer renderer, AbstractClientPlayer p, float partialTicks) {
+        // Nothing else to draw by hand, and a held item NativeItems draws: placed with plain arithmetic, no GL.
+        if (!EventGate.specialsPre && !EventGate.specialsPost && p.getArrowCountInEntity() == 0) {
+            ItemStack held = p.inventory.getCurrentItem();
+            if (held == null) return;
+            if (p.fishEntity == null && NativeItems.handles(p, held)
+                && NativePlayers.rightArmMatrix(renderer.modelBipedMain.bipedRightArm, clientm$hand)) {
+                clientm$heldItemNative(p, held, partialTicks);
+                return;
+            }
+        }
         float[] m = NativePlayers.entityMatrix();
         clientm$matrix.clear();
         clientm$matrix.put(m[0])
@@ -154,7 +165,58 @@ public abstract class MixinRendererLivingEntity_NativePlayers {
         }
     }
 
-    /** RenderPlayer.renderEquippedItems' held item part; flat items go to NativeItems instead of ItemRenderer. */
+    private static final float[] clientm$hand = new float[12];
+
+    /**
+     * The held item part of RenderPlayer.renderEquippedItems for an item NativeItems draws, with its GL transforms
+     * done on {@link #clientm$hand} (the right arm's matrix). Blocks and custom renderers never get here.
+     */
+    private void clientm$heldItemNative(AbstractClientPlayer p, ItemStack stack, float partialTicks) {
+        float[] m = clientm$hand;
+        Affine.translate(m, -0.0625F, 0.4375F, 0.0625F);
+        EnumAction action = p.getItemInUseCount() > 0 ? stack.getItemUseAction() : null;
+        if (stack.getItem() == Items.bow) {
+            float f = 0.625F;
+            Affine.translate(m, 0.0F, 0.125F, 0.3125F);
+            Affine.rotateY(m, -20.0F);
+            Affine.scale(m, f, -f, f);
+            Affine.rotateX(m, -100.0F);
+            Affine.rotateY(m, 45.0F);
+        } else if (stack.getItem()
+            .isFull3D()) {
+                float f = 0.625F;
+                if (stack.getItem()
+                    .shouldRotateAroundWhenRendering()) {
+                    Affine.rotateZ(m, 180.0F);
+                    Affine.translate(m, 0.0F, -0.125F, 0.0F);
+                }
+                if (action == EnumAction.block) {
+                    Affine.translate(m, 0.05F, 0.0F, -0.1F);
+                    Affine.rotateY(m, -50.0F);
+                    Affine.rotateX(m, -10.0F);
+                    Affine.rotateZ(m, -60.0F);
+                }
+                Affine.translate(m, 0.0F, 0.1875F, 0.0F);
+                Affine.scale(m, f, -f, f);
+                Affine.rotateX(m, -100.0F);
+                Affine.rotateY(m, 45.0F);
+            } else {
+                float f = 0.375F;
+                Affine.translate(m, 0.25F, 0.1875F, -0.1875F);
+                Affine.scale(m, f, f, f);
+                Affine.rotateZ(m, 60.0F);
+                Affine.rotateX(m, -90.0F);
+                Affine.rotateZ(m, 20.0F);
+            }
+        int colour = stack.getItem()
+            .getColorFromItemStack(stack, 0);
+        int light = p.isBurning() ? 15728880 : p.getBrightnessForRender(partialTicks);
+        NativeItems.add(p, stack, colour, light % 65536, light / 65536, m);
+    }
+
+    /**
+     * RenderPlayer.renderEquippedItems' held item part, unchanged (the path for anything NativeItems does not draw).
+     */
     private void clientm$heldItem(RenderPlayer renderer, AbstractClientPlayer p, ItemStack itemstack1,
         float partialTicks) {
         GL11.glPushMatrix();
@@ -235,11 +297,6 @@ public abstract class MixinRendererLivingEntity_NativePlayers {
                 GL11.glColor4f((i >> 16 & 255) / 255.0F, (i >> 8 & 255) / 255.0F, (i & 255) / 255.0F, 1.0F);
                 rm.itemRenderer.renderItem(p, itemstack1, k);
             }
-        } else if (NativeItems.handles(p, itemstack1)) {
-            int k = itemstack1.getItem()
-                .getColorFromItemStack(itemstack1, 0);
-            int light = p.isBurning() ? 15728880 : p.getBrightnessForRender(partialTicks);
-            NativeItems.add(p, itemstack1, k, light % 65536, light / 65536);
         } else {
             int k = itemstack1.getItem()
                 .getColorFromItemStack(itemstack1, 0);

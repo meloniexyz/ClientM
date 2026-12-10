@@ -10,7 +10,6 @@ import net.minecraft.block.Block;
 import net.minecraft.client.Minecraft;
 import net.minecraft.client.renderer.RenderBlocks;
 import net.minecraft.client.renderer.texture.TextureManager;
-import net.minecraft.client.renderer.texture.TextureUtil;
 import net.minecraft.entity.EntityLivingBase;
 import net.minecraft.item.Item;
 import net.minecraft.item.ItemBlock;
@@ -84,14 +83,15 @@ public final class NativeItems {
     }
 
     private static final Map<Long, Mesh> meshes = new HashMap<>();
-    private static final Map<String, Group> groups = new HashMap<>();
+    private static final List<Group> known = new ArrayList<>();
     private static final List<Group> order = new ArrayList<>();
     /** Glint copies, grouped by icon size only (the glint texture is the same for all). */
     private static final Map<Long, Group> glintGroups = new HashMap<>();
     private static final List<Group> glintOrder = new ArrayList<>();
     private static int total;
 
-    private static final FloatBuffer mv = BufferUtils.createFloatBuffer(16);
+    /** The matrix of the item being queued. */
+    private static float[] matrix;
 
     // ------------------------------------------------------------------ gathering
 
@@ -112,25 +112,24 @@ public final class NativeItems {
     }
 
     /**
-     * Queues the item at the current GL matrix, as ItemRenderer.renderItem would draw it from here (its own
-     * translate, scale and turns are applied first, then undone).
+     * Queues the item where ItemRenderer.renderItem would draw it from the given matrix (3x4 row-major, relative to
+     * the camera like the players' matrices); its own translate, scale and turns are applied here. The matrix is
+     * changed.
      */
-    public static void add(EntityLivingBase holder, ItemStack stack, int colour, float lightU, float lightV) {
+    public static void add(EntityLivingBase holder, ItemStack stack, int colour, float lightU, float lightV,
+        float[] m) {
         IIcon icon = holder.getItemIcon(stack, 0);
         TextureManager tm = Minecraft.getMinecraft()
             .getTextureManager();
         ResourceLocation atlas = tm.getResourceLocation(stack.getItemSpriteNumber());
         int w = icon.getIconWidth(), h = icon.getIconHeight();
 
-        GL11.glPushMatrix();
-        GL11.glTranslatef(0.0F, -0.3F, 0.0F);
-        GL11.glScalef(1.5F, 1.5F, 1.5F);
-        GL11.glRotatef(50.0F, 0.0F, 1.0F, 0.0F);
-        GL11.glRotatef(335.0F, 0.0F, 0.0F, 1.0F);
-        GL11.glTranslatef(-0.9375F, -0.0625F, 0.0F);
-        mv.clear();
-        GL11.glGetFloat(GL11.GL_MODELVIEW_MATRIX, mv);
-        GL11.glPopMatrix();
+        Affine.translate(m, 0.0F, -0.3F, 0.0F);
+        Affine.scale(m, 1.5F, 1.5F, 1.5F);
+        Affine.rotateY(m, 50.0F);
+        Affine.rotateZ(m, 335.0F);
+        Affine.translate(m, -0.9375F, -0.0625F, 0.0F);
+        matrix = m;
 
         float r = (colour >> 16 & 255) / 255.0F, g = (colour >> 8 & 255) / 255.0F, b = (colour & 255) / 255.0F;
         Group group = group(atlas, w, h);
@@ -141,11 +140,18 @@ public final class NativeItems {
     }
 
     private static Group group(ResourceLocation atlas, int w, int h) {
-        String key = atlas + "#" + w + "x" + h;
-        Group g = groups.get(key);
+        Group g = null;
+        for (int i = 0, n = known.size(); i < n; i++) {
+            Group k = known.get(i);
+            if (k.texture == atlas && k.iconW == w && k.iconH == h) {
+                g = k;
+                break;
+            }
+        }
         if (g == null) {
+            if (known.size() > 64) known.clear();
             g = new Group(atlas, w, h);
-            groups.put(key, g);
+            known.add(g);
         }
         if (g.count == 0 && !order.contains(g)) order.add(g);
         return g;
@@ -162,16 +168,11 @@ public final class NativeItems {
         return g;
     }
 
-    /** Instance: 3 rows of the eye-space matrix (from GL's column-major), the icon's UV rectangle, colour, light. */
+    /** Instance: the item's matrix (3 rows), the icon's UV rectangle, colour, light. */
     private static void put(Group g, IIcon icon, float r, float gr, float b, float lu, float lv) {
         float[] a = g.reserve();
         int o = g.count * F;
-        for (int row = 0; row < 3; row++) {
-            a[o + row * 4] = mv.get(row);
-            a[o + row * 4 + 1] = mv.get(4 + row);
-            a[o + row * 4 + 2] = mv.get(8 + row);
-            a[o + row * 4 + 3] = mv.get(12 + row);
-        }
+        System.arraycopy(matrix, 0, a, o, 12);
         a[o + 12] = icon.getMinU();
         a[o + 13] = icon.getMinV();
         a[o + 14] = icon.getMaxU() - icon.getMinU();
@@ -308,7 +309,7 @@ public final class NativeItems {
     // ------------------------------------------------------------------ GL
 
     private static int program, vao, instanceVbo;
-    private static int uProj, uMode, uGlintColor, uGlintShift, uL0, uL1, uFogMode, uFogParams, uFogColor;
+    private static int uView, uProj, uMode, uNoMip, uGlintColor, uGlintShift, uFogMode, uFogParams, uFogColor;
     private static boolean failed;
     private static FloatBuffer upload = BufferUtils.createFloatBuffer(F * 64);
 
@@ -321,9 +322,8 @@ public final class NativeItems {
         + "layout(location = 6) in vec4 a_UvRect;\n"
         + "layout(location = 7) in vec4 a_Color;\n"
         + "layout(location = 8) in vec4 a_Light;\n"
+        + "uniform mat4 u_View;\n"
         + "uniform mat4 u_Proj;\n"
-        + "uniform vec3 u_L0;\n"
-        + "uniform vec3 u_L1;\n"
         + "uniform vec2 u_GlintShift;\n"
         + "out vec2 v_Uv;\n"
         + "out vec2 v_Glint0;\n"
@@ -334,14 +334,17 @@ public final class NativeItems {
         + "out float v_Lit;\n"
         + "out float v_FogCoord;\n"
         + "invariant gl_Position;\n"
+        + "const vec3 L0 = vec3(0.16169041, 0.80845207, -0.56591645);\n"
+        + "const vec3 L1 = vec3(-0.16169041, 0.80845207, 0.56591645);\n"
         + "vec2 turn(vec2 p, float deg) { float a = radians(deg); return vec2(p.x * cos(a) - p.y * sin(a), p.x * sin(a) + p.y * cos(a)); }\n"
         + "void main() {\n"
         + "  vec4 p = vec4(a_Pos.xyz, 1.0);\n"
-        + "  vec3 eye = vec3(dot(a_Row0, p), dot(a_Row1, p), dot(a_Row2, p));\n"
-        + "  gl_Position = u_Proj * vec4(eye, 1.0);\n"
+        + "  vec3 world = vec3(dot(a_Row0, p), dot(a_Row1, p), dot(a_Row2, p));\n"
+        + "  vec4 eye = u_View * vec4(world, 1.0);\n"
+        + "  gl_Position = u_Proj * eye;\n"
         + "  v_FogCoord = abs(eye.z);\n"
         + "  vec3 n = normalize(vec3(dot(a_Row0.xyz, a_Normal.xyz), dot(a_Row1.xyz, a_Normal.xyz), dot(a_Row2.xyz, a_Normal.xyz)));\n"
-        + "  v_Lit = min(1.0, 0.4 + 0.6 * max(dot(n, u_L0), 0.0) + 0.6 * max(dot(n, u_L1), 0.0));\n"
+        + "  v_Lit = min(1.0, 0.4 + 0.6 * max(dot(n, L0), 0.0) + 0.6 * max(dot(n, L1), 0.0));\n"
         + "  v_Color = a_Color;\n"
         + "  v_Overlay = vec4(0.0);\n"
         + "  v_Uv = a_UvRect.xy + a_Uv.xy * a_UvRect.zw;\n"
@@ -359,8 +362,8 @@ public final class NativeItems {
             uMode = GL20.glGetUniformLocation(p, "u_Mode");
             uGlintColor = GL20.glGetUniformLocation(p, "u_GlintColor");
             uGlintShift = GL20.glGetUniformLocation(p, "u_GlintShift");
-            uL0 = GL20.glGetUniformLocation(p, "u_L0");
-            uL1 = GL20.glGetUniformLocation(p, "u_L1");
+            uView = GL20.glGetUniformLocation(p, "u_View");
+            uNoMip = GL20.glGetUniformLocation(p, "u_NoMip");
             uFogMode = GL20.glGetUniformLocation(p, "u_FogMode");
             uFogParams = GL20.glGetUniformLocation(p, "u_FogParams");
             uFogColor = GL20.glGetUniformLocation(p, "u_FogColor");
@@ -414,8 +417,7 @@ public final class NativeItems {
         GL15.glBindBuffer(GL15.GL_ARRAY_BUFFER, instanceVbo);
         GL15.glBufferData(GL15.GL_ARRAY_BUFFER, upload, GL15.GL_STREAM_DRAW);
         GL20.glUniformMatrix4(uProj, false, proj);
-        light(view, 0.16169041F, 0.80845207F, -0.56591645F, uL0);
-        light(view, -0.16169041F, 0.80845207F, 0.56591645F, uL1);
+        GL20.glUniformMatrix4(uView, false, view);
         GL20.glUniform1f(uFogMode, fogMode);
         GL20.glUniform4f(uFogParams, fs, fe, fd, 0);
         GL20.glUniform4f(uFogColor, fr, fg, fb, 1);
@@ -423,12 +425,14 @@ public final class NativeItems {
 
         TextureManager tm = Minecraft.getMinecraft()
             .getTextureManager();
+        // Vanilla turns the atlas' filtering to nearest without mipmaps for held items, and back afterwards; reading
+        // its full-size level directly looks the same and leaves the texture alone.
+        GL20.glUniform1f(uNoMip, 1);
         for (Group g : order) {
             tm.bindTexture(g.texture);
-            TextureUtil.func_152777_a(false, false, 1.0F);
             drawGroup(g);
-            TextureUtil.func_147945_b();
         }
+        GL20.glUniform1f(uNoMip, 0);
         if (!glintOrder.isEmpty()) {
             long now = Minecraft.getSystemTime();
             GL20.glUniform2f(uGlintShift, (now % 3000L) / 3000.0F * 8.0F, (now % 4873L) / 4873.0F * 8.0F);
@@ -459,12 +463,4 @@ public final class NativeItems {
         GL31.glDrawArraysInstanced(GL11.GL_TRIANGLES, 0, m.vertices, g.count);
     }
 
-    /** A fixed world-space light direction turned into eye space by the camera's rotation (column-major matrix). */
-    private static void light(FloatBuffer v, float x, float y, float z, int location) {
-        float ex = v.get(0) * x + v.get(4) * y + v.get(8) * z;
-        float ey = v.get(1) * x + v.get(5) * y + v.get(9) * z;
-        float ez = v.get(2) * x + v.get(6) * y + v.get(10) * z;
-        float len = (float) Math.sqrt(ex * ex + ey * ey + ez * ez);
-        GL20.glUniform3f(location, ex / len, ey / len, ez / len);
-    }
 }

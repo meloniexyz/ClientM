@@ -381,6 +381,24 @@ public final class NativePlayers {
         }
     }
 
+    /**
+     * Where vanilla's held item code starts: the right arm's matrix as ModelRenderer.postRender leaves it (the part
+     * matrix without its 1/16 model scale), copied into out. False when the arm is hidden or offset, which postRender
+     * would treat differently.
+     */
+    public static boolean rightArmMatrix(ModelRenderer arm, float[] out) {
+        if (arm.isHidden || !arm.showModel || arm.offsetX != 0 || arm.offsetY != 0 || arm.offsetZ != 0) return false;
+        float[] m = partMats[3];
+        float inv = 1F / S;
+        for (int r = 0; r < 12; r += 4) {
+            out[r] = m[r] * inv;
+            out[r + 1] = m[r + 1] * inv;
+            out[r + 2] = m[r + 2] * inv;
+            out[r + 3] = m[r + 3];
+        }
+        return true;
+    }
+
     /** The last player's entity matrix (3x4, row-major), for vanilla's held item and arrows. */
     public static float[] entityMatrix() {
         return entity;
@@ -426,9 +444,11 @@ public final class NativePlayers {
 
     /** A part's matrix in model space: offset, rotation point (scaled), then Z, Y, X rotations, then the 1/16 scale. */
     static void partMatrix(ModelRenderer p, float[] out) {
-        float cx = (float) Math.cos(p.rotateAngleX), sx = (float) Math.sin(p.rotateAngleX);
-        float cy = (float) Math.cos(p.rotateAngleY), sy = (float) Math.sin(p.rotateAngleY);
-        float cz = (float) Math.cos(p.rotateAngleZ), sz = (float) Math.sin(p.rotateAngleZ);
+        // Most of a player's angles are zero at any moment: those need no sine or cosine.
+        float ax = p.rotateAngleX, ay = p.rotateAngleY, az = p.rotateAngleZ;
+        float cx = ax == 0 ? 1 : (float) Math.cos(ax), sx = ax == 0 ? 0 : (float) Math.sin(ax);
+        float cy = ay == 0 ? 1 : (float) Math.cos(ay), sy = ay == 0 ? 0 : (float) Math.sin(ay);
+        float cz = az == 0 ? 1 : (float) Math.cos(az), sz = az == 0 ? 0 : (float) Math.sin(az);
         // R = Rz * Ry * Rx
         float r00 = cz * cy, r01 = cz * sy * sx - sz * cx, r02 = cz * sy * cx + sz * sx;
         float r10 = sz * cy, r11 = sz * sy * sx + cz * cx, r12 = sz * sy * cx - cz * sx;
@@ -541,6 +561,7 @@ public final class NativePlayers {
     private static final String FRAG = "#version 330 core\n" + "uniform sampler2D u_Tex;\n"
         + "uniform sampler2D u_Lightmap;\n"
         + "uniform float u_Mode;\n"
+        + "uniform float u_NoMip;\n"
         + "uniform vec3 u_GlintColor;\n"
         + "uniform float u_FogMode;\n"
         + "uniform vec4 u_FogParams;\n"
@@ -571,7 +592,7 @@ public final class NativePlayers {
         + "    fragColor = vec4(g0 * g0 + g1 * g1, 1.0);\n"
         + "    return;\n"
         + "  }\n"
-        + "  vec4 c = texture(u_Tex, v_Uv) * v_Color;\n"
+        + "  vec4 c = (u_NoMip > 0.5 ? textureLod(u_Tex, v_Uv, 0.0) : texture(u_Tex, v_Uv)) * v_Color;\n"
         + "  if (c.a <= 0.1) discard;\n"
         + "  c.rgb = mix(c.rgb, v_Overlay.rgb, v_Overlay.a);\n"
         + "  c.rgb = min(c.rgb * v_Lit, vec3(1.0)) * lm;\n"
