@@ -525,6 +525,7 @@ final class VulkanShaders {
             return;
         }
         int element = location - u.location;
+        boolean changed = false;
         for (int e = 0; e < count && element + e < u.arrayLen; e++) {
             int base = (element + e) * u.arrayStride;
             for (int c = 0; c < columns; c++) {
@@ -532,19 +533,27 @@ final class VulkanShaders {
                     int src = (e * columns + c) * components + i;
                     int off = base + c * 16 + i * 4;
                     if (u.vsOffset >= 0 && p.vsValues != null && u.vsOffset + off + 4 <= p.vsUboSize) {
-                        put(p.vsValues, u.vsOffset + off, floats, ints, src);
+                        changed |= put(p.vsValues, u.vsOffset + off, floats, ints, src);
                     }
                     if (u.fsOffset >= 0 && p.fsValues != null && u.fsOffset + off + 4 <= p.fsUboSize) {
-                        put(p.fsValues, u.fsOffset + off, floats, ints, src);
+                        changed |= put(p.fsValues, u.fsOffset + off, floats, ints, src);
                     }
                 }
             }
         }
-        p.valuesDirty = true;
+        // Setting a uniform to the value it already has (mods re-send the same matrices before every draw) leaves
+        // the block as it is, so it is not copied and pushed again.
+        if (changed || ALWAYS_DIRTY) p.valuesDirty = true;
     }
 
-    private static void put(ByteBuffer b, int off, float[] floats, int[] ints, int src) {
-        if (floats != null) b.putFloat(off, floats[src]);
-        else b.putInt(off, ints[src]);
+    /** CLIENTM_UNIFORM_SKIP=0: copy the value block again after every uniform call, as before. */
+    private static final boolean ALWAYS_DIRTY = "0".equals(System.getenv("CLIENTM_UNIFORM_SKIP"));
+
+    /** Stores one value; true if it differs from what was there (compared as bits, so -0.0 and NaN count too). */
+    private static boolean put(ByteBuffer b, int off, float[] floats, int[] ints, int src) {
+        int bits = floats != null ? Float.floatToRawIntBits(floats[src]) : ints[src];
+        if (b.getInt(off) == bits) return false;
+        b.putInt(off, bits);
+        return true;
     }
 }
