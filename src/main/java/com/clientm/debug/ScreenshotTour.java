@@ -38,7 +38,10 @@ public final class ScreenshotTour {
      */
     private void toTestDisplay() {
         String where = System.getenv("CLIENTM_WINDOW_DISPLAY");
-        if (where == null || mc.isFullScreen()) return;
+        if (where == null || mc.isFullScreen() || System.getenv("CLIENTM_BENCH_WINDOWED") != null) return; // CLIENTM_BENCH_WINDOWED:
+                                                                                                           // stay a
+                                                                                                           // small
+                                                                                                           // window
         try {
             // Exclusive fullscreen, not a borderless window: that is how players run it, so benchmarks measure that.
             module("borderless").setEnabled(false);
@@ -1272,6 +1275,12 @@ public final class ScreenshotTour {
         }
         if ("benchfight".equals(System.getenv("CLIENTM_TOUR"))) {
             noonAndClear();
+            // CLIENTM_BENCH_PRESET=LOW (or another preset) measures a video preset instead of the saved settings.
+            String preset = System.getenv("CLIENTM_BENCH_PRESET");
+            if (preset != null) com.clientm.compat.PerformancePreset.valueOf(
+                preset.trim()
+                    .toUpperCase(java.util.Locale.ROOT))
+                .apply();
             mc.gameSettings.particleSetting = 0; // All
             spawnFighters();
             spawnMobs();

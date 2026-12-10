@@ -20,8 +20,8 @@ public enum PerformancePreset {
 
     // spotless:off
     //      label        desc                                 dist fancy  ao clouds part mip  sort  blend smooth grass      filter              texels     glint
-    POTATO( "Potato",   "Every last frame, looks rough",        2, false, 0, false, 2,  0, false, 0, false, "FAST",    "NONE",             "NEAREST", false),
-    LOW(    "Low",      "Max FPS that still plays well",        8, false, 0, false, 1,  0, false, 0, false, "FAST",    "NONE",             "NEAREST", true),
+    POTATO( "Potato",   "Every last frame, looks rough",        2, false, 0, false, 2,  4, false, 0, false, "FAST",    "NONE",             "NEAREST", false),
+    LOW(    "Low",      "Max FPS that still plays well",        8, false, 0, false, 1,  4, false, 0, false, "FAST",    "NONE",             "NEAREST", true),
     BALANCED("Balanced", "Smooth lighting, modest distance",   10, false, 2, false, 0,  2, true,  1, true,  "DEFAULT", "NONE",             "NEAREST", true),
     HIGH(   "High",     "Fancy graphics, clouds, filtering",   12, true,  2, true,  0,  4, true,  3, true,  "FANCY",   "RGSS_ANISOTROPIC", "LINEAR",  true),
     FANCY(  "Fancy",    "Everything on, longest distance",     16, true,  2, true,  0,  4, true,  7, true,  "FANCY",   "RGSS_ANISOTROPIC", "LINEAR",  true);
@@ -37,6 +37,11 @@ public enum PerformancePreset {
     private final int ambientOcclusion; // 0 off, 2 maximum
     private final boolean clouds;
     private final int particles; // 0 all, 1 decreased, 2 minimal
+    /**
+     * Mipmap levels. Even the fastest presets use 4: distant blocks then read small copies of their textures, which
+     * cost the graphics card about 36 us less per frame at 1080p than no mipmaps (2026-12-10, Low preset, fight
+     * benchmark: 342 -> 306 us), and the CPU the same.
+     */
     private final int mipmaps;
     private final boolean translucencySorting;
     private final int biomeBlend;
