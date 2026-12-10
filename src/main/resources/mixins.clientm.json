@@ -41,6 +41,8 @@
     "MixinEntityRenderer_Zoom",
     "MixinGuiNewChat_Chat",
     "MixinEntityRenderer_MotionBlur",
+    "MixinEntityRenderer_RenderScale",
+    "MixinFramebuffer_RenderScale",
     "MixinNetHandlerPlayClient_Respawn",
     "AccessorMinecraft_Session",
     "MixinEntityRenderer_HurtCam17",
@@ -60,7 +62,8 @@
     "MixinGlStreamingRing_BatchSync",
     "MixinRenderBlocks_HideFoliage",
     "MixinTextureAtlasSprite_ClearGlass",
-    "MixinRendererOptionPages_ClientM"
+    "MixinRendererOptionPages_ClientM",
+    "MixinSodiumGameOptionPages_RenderScale"
   ],
   "server": []
 }
