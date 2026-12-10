@@ -694,10 +694,11 @@ final class VulkanDevice {
     }
 
     /**
-     * Drawing straight into the window's image measured no faster than drawing into an image of our own and copying
-     * it (the copy got cheaper, the drawing slower), so it is only used with CLIENTM_VK_DIRECT=1.
+     * Drawing straight into the window's image saves copying the whole screen at the end of every frame (about 60 us
+     * of graphics card time at 1080p). Once the graphics card became a limit in fights, that measured about 6% more
+     * FPS and about 27% better 1% lows (2026-12-10, four alternating runs). CLIENTM_VK_DIRECT=0 turns it off.
      */
-    private static final boolean DIRECT_OFF = !"1".equals(System.getenv("CLIENTM_VK_DIRECT"));
+    private static final boolean DIRECT_OFF = "0".equals(System.getenv("CLIENTM_VK_DIRECT"));
 
     // ------------------------------------------------------------------ the submit thread
 
