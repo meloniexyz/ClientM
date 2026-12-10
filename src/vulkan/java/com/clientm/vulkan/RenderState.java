@@ -19,6 +19,8 @@ final class RenderState {
     float offsetFactor, offsetUnits;
     float lineWidth = 1f;
     int[] viewport = new int[4];
+    /** glDepthRange: where the near and far planes land in the depth buffer. */
+    float depthNear = 0f, depthFar = 1f;
     int[] scissor = new int[4];
     int stencilFunc = 0x0207, stencilRef, stencilValueMask = 0xFF, stencilWriteMask = 0xFF;
     int stencilFail = 0x1E00, stencilDepthFail = 0x1E00, stencilPass = 0x1E00; // KEEP

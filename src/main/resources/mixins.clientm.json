@@ -16,6 +16,7 @@
     "MixinEffectRenderer_Amount",
     "MixinMinecraft_NoYield",
     "MixinRenderGlobal_NativePlayers",
+    "MixinEntityRenderer_LateSky",
     "MixinMinecraft_SoundListener",
     "MixinRendererLivingEntity_NativePlayers",
     "MixinMinecraft_HitFix",

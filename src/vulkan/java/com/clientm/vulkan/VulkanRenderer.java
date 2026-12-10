@@ -542,6 +542,7 @@ final class VulkanRenderer {
     private int cacheEpoch = -1;
     private long boundPipeline;
     // dynamic state as last set; Integer.MIN_VALUE / NaN = not set yet
+    private float dsNear = Float.NaN, dsFar = Float.NaN;
     private int dsVx, dsVy, dsVw, dsVh, dsSx, dsSy, dsSw, dsSh, dsCull, dsFront, dsTopology, dsDepthCompare;
     private int dsFlags, dsStencilOps, dsStencilMasks, dsStencilRef;
     private float dsBiasUnits, dsBiasFactor, dsBlendR, dsBlendG, dsBlendB, dsBlendA;
@@ -562,6 +563,7 @@ final class VulkanRenderer {
         cacheEpoch = dev.epoch;
         boundPipeline = 0;
         dsVx = dsVy = dsVw = dsVh = dsSx = dsSy = dsSw = dsSh = Integer.MIN_VALUE;
+        dsNear = dsFar = Float.NaN;
         dsCull = dsFront = dsTopology = dsDepthCompare = dsFlags = Integer.MIN_VALUE;
         dsStencilOps = dsStencilMasks = dsStencilRef = Integer.MIN_VALUE;
         dsBiasUnits = dsBiasFactor = Float.NaN;
@@ -595,7 +597,7 @@ final class VulkanRenderer {
         int vh = Math.max(1, s.viewport[3] == 0 ? targetHeight : s.viewport[3]);
         int vx = s.viewport[0], vy = targetFlipped ? targetHeight - s.viewport[1] : s.viewport[1];
         if (targetFlipped) vh = -vh;
-        if (vx != dsVx || vy != dsVy || vw != dsVw || vh != dsVh) {
+        if (vx != dsVx || vy != dsVy || vw != dsVw || vh != dsVh || s.depthNear != dsNear || s.depthFar != dsFar) {
             try (MemoryStack stack = stackPush()) {
                 VkViewport.Buffer vp = VkViewport.calloc(1, stack);
                 vp.get(0)
@@ -603,10 +605,12 @@ final class VulkanRenderer {
                     .y(vy)
                     .width(vw)
                     .height(vh)
-                    .minDepth(0f)
-                    .maxDepth(1f);
+                    .minDepth(s.depthNear)
+                    .maxDepth(s.depthFar);
                 vkCmdSetViewport(cmd, 0, vp);
             }
+            dsNear = s.depthNear;
+            dsFar = s.depthFar;
             dsVx = vx;
             dsVy = vy;
             dsVw = vw;

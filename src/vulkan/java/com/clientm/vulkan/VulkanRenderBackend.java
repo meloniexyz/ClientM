@@ -1671,7 +1671,11 @@ public final class VulkanRenderBackend extends RenderBackend {
     }
 
     @Override
-    public void depthRange(double nearVal, double farVal) {}
+    public void depthRange(double nearVal, double farVal) {
+        RenderState s = st();
+        s.depthNear = (float) Math.max(0, Math.min(1, nearVal));
+        s.depthFar = (float) Math.max(0, Math.min(1, farVal));
+    }
 
     @Override
     public void scissor(int x, int y, int width, int height) {
