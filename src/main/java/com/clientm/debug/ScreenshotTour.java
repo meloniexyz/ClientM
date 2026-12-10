@@ -847,7 +847,12 @@ public final class ScreenshotTour {
     private void noonAndClear() {
         if (mc.getIntegratedServer() == null) return;
         net.minecraft.world.WorldServer world = mc.getIntegratedServer().worldServers[0];
-        world.setWorldTime(6000L);
+        // CLIENTM_BENCH_TIME: another time of day (18000 = midnight), to check lighting.
+        long time = 6000L;
+        try {
+            time = Long.parseLong(System.getenv("CLIENTM_BENCH_TIME"));
+        } catch (Exception ignored) {}
+        world.setWorldTime(time);
         world.getWorldInfo()
             .setRaining(false);
         world.getWorldInfo()

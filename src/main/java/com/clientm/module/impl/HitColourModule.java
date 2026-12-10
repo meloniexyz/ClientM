@@ -78,6 +78,25 @@ public class HitColourModule extends Module {
         }
     }
 
+    /**
+     * The hurt flash for the native player renderer: vanilla's red (the entity's brightness, 0, 0) at 0.4, or this
+     * module's colour and strength when it is on.
+     */
+    public static void flash(float brightness, float[] out) {
+        HitColourModule m = instance;
+        if (m != null && m.enabled) {
+            out[0] = m.red.value / 255f;
+            out[1] = m.green.value / 255f;
+            out[2] = m.blue.value / 255f;
+            out[3] = m.strength.value / 100f;
+        } else {
+            out[0] = brightness;
+            out[1] = 0;
+            out[2] = 0;
+            out[3] = 0.4f;
+        }
+    }
+
     /** Called by the mixin right before a model is drawn; replaces Angelica's red if a hit flash is active. */
     public static void apply() {
         HitColourModule m = instance;

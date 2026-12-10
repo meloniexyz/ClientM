@@ -75,6 +75,24 @@ public class GlintModule extends Module {
     }
 
     /**
+     * The armour glint colour for the native player renderer: vanilla's (0.5, 0.25, 0.8) x 0.76, or the custom colour
+     * worked out the same way {@link #color} does.
+     */
+    public static void armourGlintColour(float[] out) {
+        float r = 0.5F * 0.76F, g = 0.25F * 0.76F, b = 0.8F * 0.76F;
+        GlintModule m = instance;
+        if (m != null && m.enabled && m.custom.value) {
+            float factor = r * 2.0F * (m.strength.value / 100.0F);
+            r = m.red.value / 255.0F * factor;
+            g = m.green.value / 255.0F * factor;
+            b = m.blue.value / 255.0F * factor;
+        }
+        out[0] = r;
+        out[1] = g;
+        out[2] = b;
+    }
+
+    /**
      * 1.8 item glint: vanilla hands its colour over as one ARGB number (0xFF8040CC). The custom colour replaces it at
      * the chosen strength.
      */

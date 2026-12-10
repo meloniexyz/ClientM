@@ -96,6 +96,7 @@ public class ModuleManager {
         // #else
         // Angelica, lwjgl3ify and 1.7-only modules; 1.8.9 leaves these out.
         register(new com.clientm.module.impl.HudCachingModule());
+        register(new com.clientm.module.impl.NativePlayersModule());
         register(new com.clientm.module.impl.LazyChunksModule());
         register(new NoFogModule());
         register(new HideFoliageModule());

@@ -75,6 +75,8 @@ val notShared = listOf(
     "com/clientm/module/impl/FrameSubmitModule.java",
     "com/clientm/module/impl/CustomSkiesModule.java",
     "com/clientm/render/ChunkSafetyNet.java",
+    "com/clientm/render/players/",            // native player renderer (Angelica / GL 3.3 path)
+    "com/clientm/module/impl/NativePlayersModule.java",
     "mixins.clientm.json",                    // replaced by this folder's
     "mcmod.info",                             // replaced by this folder's
 )
