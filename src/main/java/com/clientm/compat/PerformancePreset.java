@@ -19,12 +19,12 @@ import com.clientm.module.impl.NoFogModule;
 public enum PerformancePreset {
 
     // spotless:off
-    //      label        desc                                 dist fancy  ao clouds part mip  sort  blend smooth grass      filter              glint
-    POTATO( "Potato",   "Every last frame, looks rough",        2, false, 0, false, 2,  0, false, 0, false, "FAST",    "NONE",             false),
-    LOW(    "Low",      "Max FPS that still plays well",        8, false, 0, false, 1,  0, false, 0, false, "FAST",    "NONE",             true),
-    BALANCED("Balanced", "Smooth lighting, modest distance",   10, false, 2, false, 0,  2, true,  1, true,  "DEFAULT", "NONE",             true),
-    HIGH(   "High",     "Fancy graphics, clouds, filtering",   12, true,  2, true,  0,  4, true,  3, true,  "FANCY",   "RGSS_ANISOTROPIC", true),
-    FANCY(  "Fancy",    "Everything on, longest distance",     16, true,  2, true,  0,  4, true,  7, true,  "FANCY",   "RGSS_ANISOTROPIC", true);
+    //      label        desc                                 dist fancy  ao clouds part mip  sort  blend smooth grass      filter              texels     glint
+    POTATO( "Potato",   "Every last frame, looks rough",        2, false, 0, false, 2,  0, false, 0, false, "FAST",    "NONE",             "NEAREST", false),
+    LOW(    "Low",      "Max FPS that still plays well",        8, false, 0, false, 1,  0, false, 0, false, "FAST",    "NONE",             "NEAREST", true),
+    BALANCED("Balanced", "Smooth lighting, modest distance",   10, false, 2, false, 0,  2, true,  1, true,  "DEFAULT", "NONE",             "NEAREST", true),
+    HIGH(   "High",     "Fancy graphics, clouds, filtering",   12, true,  2, true,  0,  4, true,  3, true,  "FANCY",   "RGSS_ANISOTROPIC", "LINEAR",  true),
+    FANCY(  "Fancy",    "Everything on, longest distance",     16, true,  2, true,  0,  4, true,  7, true,  "FANCY",   "RGSS_ANISOTROPIC", "LINEAR",  true);
     // spotless:on
 
     /** The preset most recently applied this session, or null. */
@@ -43,11 +43,16 @@ public enum PerformancePreset {
     private final boolean smoothLighting;
     private final String grass;
     private final String textureFilter;
+    /**
+     * Angelica's Texel Blending. LINEAR smooths the edges between a block texture's pixels, which costs every terrain
+     * pixel extra work: NEAREST (the vanilla look) measured about 45 us less graphics card time per frame.
+     */
+    private final String texels;
     private final boolean glint;
 
     PerformancePreset(String label, String description, int renderDistance, boolean fancyGraphics, int ambientOcclusion,
         boolean clouds, int particles, int mipmaps, boolean translucencySorting, int biomeBlend, boolean smoothLighting,
-        String grass, String textureFilter, boolean glint) {
+        String grass, String textureFilter, String texels, boolean glint) {
         this.label = label;
         this.description = description;
         this.renderDistance = renderDistance;
@@ -61,6 +66,7 @@ public enum PerformancePreset {
         this.smoothLighting = smoothLighting;
         this.grass = grass;
         this.textureFilter = textureFilter;
+        this.texels = texels;
         this.glint = glint;
     }
 
@@ -122,6 +128,7 @@ public enum PerformancePreset {
             a |= rendererChanged |= AngelicaBridge.set("quality", "useCeleritasSmoothLighting", smoothLighting);
             a |= rendererChanged |= AngelicaBridge.set("quality", "grassQuality", grass);
             a |= texturesChanged |= AngelicaBridge.set("quality", "textureFilterMode", textureFilter);
+            a |= rendererChanged |= AngelicaBridge.set("quality", "texelSampling", texels);
             if (a) AngelicaBridge.save();
         }
         // Angelica has its own VSync switch, on by default, which caps FPS at the monitor refresh rate. Its own
