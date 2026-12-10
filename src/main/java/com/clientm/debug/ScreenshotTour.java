@@ -33,18 +33,19 @@ public final class ScreenshotTour {
 
     /**
      * CLIENTM_WINDOW_DISPLAY=x,y (a point on another monitor, in desktop coordinates): the test window is created there
-     * and made fullscreen, so test runs use the whole screen without covering the main monitor.
+     * and made exclusive fullscreen (as a player would run it), so test runs use the whole screen without covering the
+     * main monitor.
      */
     private void toTestDisplay() {
         String where = System.getenv("CLIENTM_WINDOW_DISPLAY");
         if (where == null || mc.isFullScreen()) return;
         try {
-            // Borderless, so clicking on the other monitor does not minimise the game.
-            module("borderless").setEnabled(true);
+            // Exclusive fullscreen, not a borderless window: that is how players run it, so benchmarks measure that.
+            module("borderless").setEnabled(false);
             com.clientm.module.impl.BorderlessFullscreenModule.sync();
             // The window was already created on that monitor (com.clientm.vulkan.TestWindow); fullscreen stays there.
             mc.toggleFullscreen();
-            ClientM.LOG.info("Test window moved to {} and made fullscreen", where);
+            ClientM.LOG.info("Test window moved to {} and made exclusive fullscreen", where);
         } catch (Throwable t) {
             ClientM.LOG.error("Could not move the test window", t);
         }
