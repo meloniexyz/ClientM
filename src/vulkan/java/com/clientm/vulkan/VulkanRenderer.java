@@ -116,6 +116,13 @@ final class VulkanRenderer {
     private final VulkanShaders shaders;
     private HudPaste hudPasteInstance;
 
+    /** End of frame: see HudPaste#frameEnd. */
+    void hudPasteFrameEnd() {
+        if (hudPasteInstance != null) synchronized (res.lock) {
+            hudPasteInstance.frameEnd();
+        }
+    }
+
     private HudPaste hudPaste() {
         if (hudPasteInstance == null) hudPasteInstance = new HudPaste(dev, this);
         return hudPasteInstance;

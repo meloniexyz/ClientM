@@ -1493,7 +1493,12 @@ public final class VulkanRenderBackend extends RenderBackend {
                     r.flushUploads();
                 };
                 Barriers.outsideRendering = outside;
-                r.dev.beforeSubmit = outside;
+                // At the end of the frame, after everything is drawn: the HUD copy for HudPaste, so it does not split
+                // the frame's drawing into two passes.
+                r.dev.beforeSubmit = () -> {
+                    outside.run();
+                    created.hudPasteFrameEnd();
+                };
                 r.dev.beforeDestroy = () -> {
                     created.freeAll();
                     sh().freeAll();

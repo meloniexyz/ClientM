@@ -54,6 +54,8 @@ final class HudPaste {
     private volatile float[] scanned;
     private volatile boolean scanning;
     private boolean failed;
+    /** The HUD image to copy at the end of this frame (see {@link #frameEnd}). */
+    private VulkanImage pendingCopy;
     private int rectLogs;
 
     private final java.util.concurrent.ExecutorService scanner = java.util.concurrent.Executors
@@ -81,7 +83,7 @@ final class HudPaste {
         }
         collect();
         if (image.writes != rectsWrites) {
-            if (!copying && !scanning) startCopy(image);
+            if (!copying && !scanning) pendingCopy = image;
             return full(p);
         }
         if (rects == null) return full(p);
@@ -134,6 +136,16 @@ final class HudPaste {
             rectsWrites = copyImage == hud ? copyWrites : -1;
             copyImage = null;
         }
+    }
+
+    /**
+     * Called at the end of each frame, outside any drawing: records the copy asked for during the frame. Copying here
+     * rather than at the paste keeps the frame's drawing in one pass.
+     */
+    void frameEnd() {
+        VulkanImage image = pendingCopy;
+        pendingCopy = null;
+        if (image != null && !copying && !scanning && image == hud) startCopy(image);
     }
 
     private void startCopy(VulkanImage image) {
