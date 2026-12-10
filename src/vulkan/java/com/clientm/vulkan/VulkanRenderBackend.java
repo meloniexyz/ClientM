@@ -436,6 +436,33 @@ public final class VulkanRenderBackend extends RenderBackend {
     }
 
     /** Angelica calls this once per game frame, after the game has drawn it: the frame is shown. */
+    /**
+     * The shortest time between two reads of the window's messages (mouse, keyboard, focus), in nanoseconds. Reading
+     * them costs about 22 us; at thousands of frames per second, every frame doing so was about 5% of the frame. SDL
+     * keeps every message until the next read, so nothing is lost: a click or mouse movement only waits at most this
+     * long, which is less than a 1000 Hz mouse's own polling interval. Below 1000 FPS every frame still reads them.
+     * CLIENTM_PUMP_US sets another interval (0 reads every frame).
+     */
+    private static final long PUMP_INTERVAL_NS = pumpInterval();
+    private long lastPump;
+
+    private static long pumpInterval() {
+        try {
+            String v = System.getenv("CLIENTM_PUMP_US");
+            return v == null ? 1_000_000L : Math.max(0, Long.parseLong(v.trim())) * 1000L;
+        } catch (NumberFormatException e) {
+            return 1_000_000L;
+        }
+    }
+
+    @Override
+    public void pumpDisplayMessages() {
+        long now = System.nanoTime();
+        if (now - lastPump < PUMP_INTERVAL_NS) return;
+        lastPump = now;
+        super.pumpDisplayMessages();
+    }
+
     @Override
     public void onFrameEnd() {
         long t0 = Stats.ON ? System.nanoTime() : 0;
