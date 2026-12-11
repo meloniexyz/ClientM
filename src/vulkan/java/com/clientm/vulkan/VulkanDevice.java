@@ -810,13 +810,17 @@ final class VulkanDevice {
 
     // ------------------------------------------------------------------ the submit thread
 
+    private Thread gameThread;
     private final Object queueLock = new Object();
     /** The last frame the submit thread has submitted; a later frame's fence must not be touched yet. */
     private volatile long submittedFrame;
     private final java.util.concurrent.atomic.AtomicInteger pendingSubmits = new java.util.concurrent.atomic.AtomicInteger();
     private final java.util.concurrent.ExecutorService submitter = java.util.concurrent.Executors
         .newSingleThreadExecutor(r -> {
-            Thread t = new Thread(r, "ClientM Vulkan present");
+            Thread t = new Thread(() -> {
+                GameCores.keepThisThread();
+                r.run();
+            }, "ClientM Vulkan present");
             t.setDaemon(true);
             t.setPriority(Thread.MAX_PRIORITY);
             return t;
@@ -913,6 +917,10 @@ final class VulkanDevice {
      * bottom), the frame is submitted and shown.
      */
     void endFrame(VulkanImage screen) {
+        if (gameThread != Thread.currentThread()) {
+            gameThread = Thread.currentThread();
+            GameCores.keepThisThread();
+        }
         VkCommandBuffer cmd = cmd();
         try {
             beforeSubmit.run();
