@@ -79,6 +79,8 @@ val notShared = listOf(
     "com/clientm/render/GlHudPaste.java",
     "com/clientm/render/EntityCulling.java",
     "com/clientm/render/LightBudget.java",
+    "com/clientm/render/GlShaderWarmup.java",
+    "com/clientm/render/ClassWarmup.java",
     "com/clientm/debug/GlFrameTimer.java",
     "com/clientm/render/players/",            // native player renderer (Angelica / GL 3.3 path)
     "com/clientm/module/impl/NativePlayersModule.java",
