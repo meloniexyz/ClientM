@@ -15,6 +15,8 @@
     "MixinMinecraft_GlFastFrame",
     "MixinGlBackend_Pump",
     "MixinEntity_Culling",
+    "MixinWorld_LightBudget",
+    "MixinMinecraft_LightBudget",
     "MixinRenderManager_Culling",
     "MixinScreenShotHelper_Direct",
     "MixinHUDCaching_TilePaste",
