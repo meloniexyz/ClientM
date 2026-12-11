@@ -3,6 +3,7 @@ package com.clientm.module.impl;
 import com.clientm.ClientM;
 import com.clientm.module.Category;
 import com.clientm.module.Module;
+import com.clientm.render.GlFastFrame;
 import com.clientm.setting.BoolSetting;
 
 /**
@@ -14,6 +15,11 @@ import com.clientm.setting.BoolSetting;
  *
  * High GPU priority: asks Windows to schedule this process's GPU work ahead of other programs (browser, Discord,
  * recorders). It does nothing when the game is the only program using the GPU.
+ *
+ * Show at most 1000 frames a second: handing a finished frame to Windows costs about a third of a frame at these
+ * frame rates. In a world on OpenGL a frame that finishes less than 1 ms after the last shown one is drawn but not
+ * handed over, so the next frame starts sooner. No monitor can show more than 1000 frames a second, so nothing on
+ * screen changes; what is shown is at most 1 ms older.
  */
 public class FrameSubmitModule extends Module {
 
@@ -24,9 +30,14 @@ public class FrameSubmitModule extends Module {
     private static int appliedPriority = NORMAL;
     private static boolean priorityBroken;
     private static boolean syncLogged;
+    private static long lastShown;
+
+    /** Shortest gap between two frames handed to Windows: 1 ms. */
+    private static final long SHOW_GAP_NANOS = 1_000_000L;
 
     private final BoolSetting batchSync = add(new BoolSetting("batchSync", "Fewer GPU sync points", true));
     private final BoolSetting gpuPriority = add(new BoolSetting("gpuPriority", "High GPU priority (Windows)", true));
+    private final BoolSetting showCap = add(new BoolSetting("showCap", "Show at most 1000 frames a second", true));
 
     public FrameSubmitModule() {
         super("framesubmit", "Fast Frame Submit", Category.PERFORMANCE, true);
@@ -47,6 +58,16 @@ public class FrameSubmitModule extends Module {
             ClientM.LOG.info("Streaming buffer sync batching is active");
         }
         return true;
+    }
+
+    /** Called in place of each window update; true means this frame is not handed to Windows. */
+    public static boolean skipShow() {
+        FrameSubmitModule m = instance;
+        if (m == null || !m.enabled || !m.showCap.value || !GlFastFrame.inWorld()) return false;
+        long now = System.nanoTime();
+        if (now - lastShown < SHOW_GAP_NANOS) return true;
+        lastShown = now;
+        return false;
     }
 
     @Override
