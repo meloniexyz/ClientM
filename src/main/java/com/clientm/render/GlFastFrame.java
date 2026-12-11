@@ -25,6 +25,8 @@ import com.clientm.module.Module;
 public final class GlFastFrame {
 
     private static final boolean OFF = "0".equals(System.getenv("CLIENTM_GL_FAST"));
+    /** For benchmarks in the background: CLIENTM_GL_DIRECT=always. */
+    private static final boolean UNFOCUSED_TOO = "always".equals(System.getenv("CLIENTM_GL_DIRECT"));
     private static final boolean DIRECT_OFF = "0".equals(System.getenv("CLIENTM_GL_DIRECT"));
 
     private static Boolean openGl;
@@ -60,6 +62,7 @@ public final class GlFastFrame {
 
     /** Right before the game binds its framebuffer for the frame. */
     public static void frameStart(Minecraft mc) {
+        if (!coresKept && !OFF && mc.theWorld != null && openGl()) keepCores();
         restore(mc); // a frame that ended in an exception
         Framebuffer fb = mc.getFramebuffer();
         if (hold || DIRECT_OFF
@@ -69,7 +72,7 @@ public final class GlFastFrame {
             || fb.framebufferHeight != mc.displayHeight
             || !inWorld()
             || !OpenGlHelper.isFramebufferEnabled()
-            || !Display.isActive()
+            || !(UNFOCUSED_TOO || Display.isActive())
             || motionBlur()
             || shaderPack()) return;
         realId = fb.framebufferObject;
@@ -145,6 +148,20 @@ public final class GlFastFrame {
         }
     }
 
+    private static boolean coresKept;
+
+    /** The game thread on cores that share a cache, as on Vulkan. */
+    private static void keepCores() {
+        coresKept = true;
+        try {
+            Class.forName("com.clientm.vulkan.GameCores")
+                .getMethod("keepThisThread")
+                .invoke(null);
+        } catch (Throwable t) {
+            ClientM.LOG.warn("Could not choose processor cores: {}", t.toString());
+        }
+    }
+
     private static boolean motionBlur() {
         if (motionBlur == null) {
             for (Module m : ClientM.modules.all()) if (m.id.equals("motionblur")) motionBlur = m;
@@ -157,7 +174,7 @@ public final class GlFastFrame {
     private static boolean shaderPackLooked, shaderPackOn;
     private static int shaderPackAge;
 
-    private static boolean shaderPack() {
+    static boolean shaderPack() {
         if (!shaderPackLooked) {
             shaderPackLooked = true;
             try {

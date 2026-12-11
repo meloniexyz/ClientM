@@ -77,6 +77,7 @@ val notShared = listOf(
     "com/clientm/render/ChunkSafetyNet.java",
     "com/clientm/render/GlFastFrame.java",    // Angelica on OpenGL
     "com/clientm/render/GlHudPaste.java",
+    "com/clientm/render/EntityCulling.java",
     "com/clientm/debug/GlFrameTimer.java",
     "com/clientm/render/players/",            // native player renderer (Angelica / GL 3.3 path)
     "com/clientm/module/impl/NativePlayersModule.java",

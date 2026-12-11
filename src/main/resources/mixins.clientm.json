@@ -14,6 +14,8 @@
     "MixinMinecraft_GlTimer",
     "MixinMinecraft_GlFastFrame",
     "MixinGlBackend_Pump",
+    "MixinEntity_Culling",
+    "MixinRenderManager_Culling",
     "MixinScreenShotHelper_Direct",
     "MixinHUDCaching_TilePaste",
     "AccessorModelBox",
