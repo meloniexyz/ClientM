@@ -14,7 +14,7 @@ A performance-focused PvP client for Minecraft 1.7.10, built as a Forge mod on t
 ## Default setup
 
 The launcher and the `runClient25` Gradle task both start the game on Java 25 with LWJGL 3 (through lwjgl3ify), with a
-fixed 3 GB heap and tuned G1 flags. In benchmarks on a Ryzen 5 3600 / GTX 1660 SUPER, Java 21 matched Java 8's
+fixed 3 GB heap and tuned flags (generational Shenandoah, which does not stop the game to clean up memory). In benchmarks on a Ryzen 5 3600 / GTX 1660 SUPER, Java 21 matched Java 8's
 average FPS with clearly higher 1% lows, and Java 25 then beat Java 21 on smoothness (2026-12-10, fight benchmark:
 about 9% higher 1% lows, 40% higher 0.1% lows, same average). Angelica's experimental Vulkan renderer measured slower and is
 left off.
