@@ -342,6 +342,24 @@ final class VulkanRenderer {
     }
 
     private void clearLocked(GLResources.Ctx c, int mask) {
+        if ((mask & 0x4000) != 0 && c.drawFramebuffer > 0 && c.drawFramebuffer == flippedFramebuffer) drawIntoWindow(c);
+        if (c.drawFramebuffer == 0 && windowTexture != null) {
+            // The window's image is the game's framebuffer this frame: a colour clear of the screen before the
+            // framebuffer "copy" would wipe the picture that copy is about to cover it with.
+            if (!windowCopied) mask &= ~0x4000;
+            if ((mask & 0x4000) == 0) {
+                // Depth and stencil only matter if something draws on the screen itself later in the frame.
+                if ((mask & 0x0100) != 0 && c.state.depthMask) {
+                    pendingScreenClear |= 0x0100;
+                    pendingClearDepth = c.clearDepth;
+                }
+                if ((mask & 0x0400) != 0) {
+                    pendingScreenClear |= 0x0400;
+                    pendingClearStencil = c.clearStencil;
+                }
+                return;
+            }
+        }
         // A depth or stencil clear does not change the picture: it does not need the framebuffer copy made real
         // (Minecraft clears the screen's depth after the copy, for the stream indicator it no longer draws).
         if (c.drawFramebuffer == 0 && screenSource != null && (mask & 0x4000) != 0) {
@@ -376,8 +394,8 @@ final class VulkanRenderer {
         }
         if (c.drawFramebuffer == 0) applyScreenClear();
         int fb = c.drawFramebuffer;
-        if (!beginRendering(fb)) return;
         RenderState s = c.state;
+        if (!beginRendering(fb)) return;
         boolean color = (mask & 0x4000) != 0 && targetColorFormats.length > 0;
         boolean depth = (mask & 0x0100) != 0 && targetDepthFormat != VK_FORMAT_UNDEFINED && s.depthMask;
         boolean stencil = (mask & 0x0400) != 0 && targetHasStencil;
@@ -1415,7 +1433,14 @@ final class VulkanRenderer {
         synchronized (res.lock) {
             res.ensureScreen();
             GLResources.GLTexture tex = res.textures.get(texture);
-            if (tex == null || tex.image == null || tex.image.depth || dev.directTarget() != null) return false;
+            if (tex == null || tex.image == null || tex.image.depth) return false;
+            if (tex == windowTexture && tex.image == dev.directTarget()) {
+                // Already drawn into the window's image: there is nothing to copy.
+                droppingScreenCopy = true;
+                windowCopied = true;
+                return true;
+            }
+            if (dev.directTarget() != null) return false;
             screenSource = tex.image;
             droppingScreenCopy = true;
             // From the next frame on, this framebuffer is drawn top-down. (This frame is already drawn; the present
@@ -1453,11 +1478,99 @@ final class VulkanRenderer {
     /** Above every framebuffer id handed out so far (they are small numbers). */
     int framebufferIdLimit = 1;
 
+    /** While the window's image stands in for the main framebuffer's texture: that texture, and its own image. */
+    private GLResources.GLTexture windowTexture;
+    private VulkanImage windowTextureOwn;
+    /** The framebuffer's copy to the screen has happened (or rather been skipped) this frame. */
+    private boolean windowCopied;
+
+    /**
+     * Called when the main framebuffer's colour is cleared. Minecraft draws everything into that framebuffer and at
+     * the end copies it to the window: a full-screen copy, about 60 us of graphics card time at 1080p on a GTX 1660
+     * SUPER. Instead, for this frame the window's own image takes the place of the framebuffer's texture, so the
+     * copy is not needed. A whole clear is the moment to switch, as nothing of the old picture is kept.
+     */
+    private void drawIntoWindow(GLResources.Ctx c) {
+        ownStale = false;
+        if (windowTexture != null) return;
+        if (holdDirect || VulkanDevice.DIRECT_OFF || !dev.windowReadable || dev.directTarget() != null) return;
+        boolean[] m = c.state.colorMask;
+        if (c.state.scissorTest || !m[0] || !m[1] || !m[2] || !m[3]) return;
+        Framebuffer fb = framebuffers.get(c.drawFramebuffer);
+        if (fb == null || fb.colorTexture[0] == 0 || fb.colorLevel[0] != 0) return;
+        GLResources.GLTexture tex = res.textures.get(fb.colorTexture[0]);
+        if (tex == null || tex.image == null || !tex.image.topDown || tex.image.pendingUpload) return;
+        if (tex.minFilter != 0x2600 && tex.minFilter != 0x2601) return; // sampled with mipmaps: the window has none
+        VulkanImage own = tex.image;
+        res.ensureScreen();
+        // Only once the sizes agree (not while the window is being resized).
+        if (own.width != res.screenColor.width || own.height != res.screenColor.height) return;
+        if (own.format != dev.swapFormat()) return;
+        VulkanImage window = dev.acquireTarget();
+        if (window == null) return;
+        // Acquiring may have rebuilt the window's images. Then this frame is drawn to the side and copied over by
+        // the present.
+        if (window.width != own.width || window.height != own.height || window.format != own.format) return;
+        window.topDown = true;
+        windowTexture = tex;
+        windowTextureOwn = own;
+        windowCopied = false;
+        tex.image = window;
+        framebufferEdits++;
+        if (!windowLogged) {
+            windowLogged = true;
+            LOG.info("Minecraft's framebuffer is drawn straight into the window");
+        }
+    }
+
+    private boolean windowLogged;
+
+    /** After a frame was shown (or given up): the main framebuffer's texture gets its own image back. */
+    private void restoreFramebufferTexture() {
+        GLResources.GLTexture tex = windowTexture;
+        if (tex == null) return;
+        VulkanImage own = windowTextureOwn;
+        windowTexture = null;
+        windowTextureOwn = null;
+        windowCopied = false;
+        droppingScreenCopy = false;
+        framebufferEdits++;
+        // Deleted or given another size while the window's image stood in for it: its own image is not needed.
+        if (res.textures.get(tex.id) != tex || tex.image == null || !tex.image.isForeign()) own.release(dev);
+        else {
+            tex.image = own;
+            ownStale = true;
+        }
+    }
+
+    /** The main framebuffer's own image does not hold the last picture: that went straight into the window. */
+    private boolean ownStale;
+    /** Set while a frame is drawn to be read back (see {@link #beginPicture}). */
+    private boolean holdDirect;
+
+    /**
+     * Called before the main framebuffer is read between frames (a screenshot). True when its picture went into the
+     * window and is gone: the caller then draws the frame again, which this keeps in the framebuffer, and calls
+     * {@link #endPicture}.
+     */
+    boolean beginPicture() {
+        synchronized (res.lock) {
+            if (windowTexture != null || !ownStale) return false;
+            holdDirect = true;
+            return true;
+        }
+    }
+
+    void endPicture() {
+        holdDirect = false;
+    }
+
     /** Called after a frame was shown: a framebuffer that becomes top-down does so between frames. */
     private VulkanImage pendingTopDownImage;
     private int materializeLogs;
 
     void frameShown() {
+        restoreFramebufferTexture();
         if (pendingTopDownImage != null) {
             endRendering();
             pendingTopDownImage.topDown = true;
@@ -1527,7 +1640,8 @@ final class VulkanRenderer {
 
     /** The image to show this frame, after which the screen goes back to normal. */
     VulkanImage takeShownScreen() {
-        if (screenSource != null) pendingScreenClear = 0; // covered by the framebuffer, never seen
+        // Covered by the framebuffer, never seen
+        if (screenSource != null || windowTexture != null) pendingScreenClear = 0;
         else applyScreenClear();
         VulkanImage shown = screenSource != null ? screenSource : res.screenColor;
         screenSource = null;

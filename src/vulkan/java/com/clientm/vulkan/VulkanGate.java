@@ -72,6 +72,18 @@ public final class VulkanGate {
             && ((VulkanRenderBackend) backend).screenFromTexture(texture, framebuffer);
     }
 
+    /** Called by the main mod (MixinScreenShotHelper_Vulkan) before a screenshot; see VulkanRenderer.beginPicture. */
+    public static boolean beginPicture() {
+        if (!engaged) return false;
+        Object backend = com.gtnewhorizons.angelica.glsm.backend.BackendManager.RENDER_BACKEND;
+        return backend instanceof VulkanRenderBackend && ((VulkanRenderBackend) backend).beginPicture();
+    }
+
+    public static void endPicture() {
+        Object backend = com.gtnewhorizons.angelica.glsm.backend.BackendManager.RENDER_BACKEND;
+        if (backend instanceof VulkanRenderBackend) ((VulkanRenderBackend) backend).endPicture();
+    }
+
     /** Called by the main mod after Minecraft's framebuffer copy to the screen. */
     public static void screenCopyDone() {
         Object backend = com.gtnewhorizons.angelica.glsm.backend.BackendManager.RENDER_BACKEND;

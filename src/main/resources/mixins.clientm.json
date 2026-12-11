@@ -34,6 +34,7 @@
     "MixinRenderGlobal_NametagBatch",
     "MixinEntity_LightCache",
     "MixinFramebuffer_ScreenCopy",
+    "MixinScreenShotHelper_Vulkan",
     "MixinEntity_FastParticleId",
     "MixinEntityCritFX_NoClip",
     "MixinNetHandlerPlayClient_ServerInfo",

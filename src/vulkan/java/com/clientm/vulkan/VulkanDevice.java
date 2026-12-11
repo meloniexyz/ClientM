@@ -110,6 +110,90 @@ final class VulkanDevice {
      */
     private static final long ACQUIRE_TIMEOUT_NS = 100_000_000L;
     private boolean copyLogged;
+    /** Whether the window's images can also be sampled and copied from. */
+    boolean windowReadable;
+
+    int swapFormat() {
+        return swapFormat;
+    }
+
+    /** How many of the window's images the present thread keeps ready for coming frames. */
+    private static final int AHEAD = 2;
+
+    /** An image of the window fetched ahead, and the signal for when it may be drawn into. */
+    private static final class Fetched {
+
+        final int index;
+        final long ready;
+
+        Fetched(int index, long ready) {
+            this.index = index;
+            this.ready = ready;
+        }
+    }
+
+    private final java.util.concurrent.ConcurrentLinkedQueue<Fetched> fetched = new java.util.concurrent.ConcurrentLinkedQueue<>();
+    /** Signals not in use, for fetching images. */
+    private final java.util.concurrent.ConcurrentLinkedQueue<Long> freeSignals = new java.util.concurrent.ConcurrentLinkedQueue<>();
+    /** Set once frames are drawn straight into the window's images. */
+    private volatile boolean fetchAhead;
+
+    /**
+     * On the present thread, after showing a frame: fetches the window's images for coming frames. Drawing straight
+     * into the window needs the image at the start of a frame, and asking for it there meant waiting for the
+     * previous frame to be presented first (about 140 us, as both use the same swapchain).
+     */
+    private void fetchAhead(long chain) {
+        if (!fetchAhead || needsRebuild || presentMode == VK_PRESENT_MODE_FIFO_KHR) return;
+        try (MemoryStack stack = stackPush()) {
+            IntBuffer pIndex = stack.mallocInt(1);
+            while (fetched.size() < AHEAD) {
+                Long signal = freeSignals.poll();
+                if (signal == null) return;
+                int result = vkAcquireNextImageKHR(device, chain, 1_000_000L, signal, VK_NULL_HANDLE, pIndex);
+                if (result != VK_SUCCESS && result != VK_SUBOPTIMAL_KHR) {
+                    freeSignals.add(signal);
+                    if (result != VK_TIMEOUT && result != VK_NOT_READY) needsRebuild = true;
+                    return;
+                }
+                fetched.add(new Fetched(pIndex.get(0), signal));
+            }
+        }
+    }
+
+    /** An image fetched ahead for the current frame, or -1. */
+    private int takeFetched() {
+        Fetched f = fetched.poll();
+        if (f == null) return -1;
+        // The slot's previous frame has finished, so its signal is free again.
+        freeSignals.add(imageReady[slot]);
+        imageReady[slot] = f.ready;
+        return f.index;
+    }
+
+    /** The swapchain was replaced (the graphics card is idle): images fetched from the old one are of no use. */
+    private void dropFetched() {
+        for (Fetched f; (f = fetched.poll()) != null;) {
+            vkDestroySemaphore(device, f.ready, null);
+            addSignal();
+        }
+    }
+
+    private void addSignal() {
+        try (MemoryStack stack = stackPush()) {
+            LongBuffer handle = stack.mallocLong(1);
+            check(
+                vkCreateSemaphore(
+                    device,
+                    VkSemaphoreCreateInfo.calloc(stack)
+                        .sType$Default(),
+                    null,
+                    handle),
+                "create a semaphore");
+            freeSignals.add(handle.get(0));
+        }
+    }
+
     /** The frame whose swapchain image was acquired early, and that image (-1: acquiring failed). */
     private long acquiredFrame = -1;
     private int acquiredIndex = -1;
@@ -367,6 +451,7 @@ final class VulkanDevice {
             check(vkCreateFence(device, fence, null, handle), "create a fence");
             frameDone[i] = handle.get(0);
         }
+        for (int i = 0; i < AHEAD; i++) addSignal();
     }
 
     private void createSwapchain() {
@@ -422,9 +507,16 @@ final class VulkanDevice {
                 }
             }
             presentMode = choosePresentMode(stack);
-            int imageCount = caps.minImageCount() + 1;
+            // Without VSync, images are fetched ahead (see fetchAhead), which takes a couple more of them.
+            int imageCount = caps.minImageCount() + (presentMode == VK_PRESENT_MODE_FIFO_KHR ? 1 : 1 + AHEAD);
             if (caps.maxImageCount() > 0) imageCount = Math.min(imageCount, caps.maxImageCount());
             long old = swapchain;
+            // Sampling and copying from the window's image are needed when it stands in for the game's framebuffer
+            // (VulkanRenderer.drawIntoWindow), for screenshots and effects that read the picture.
+            int wanted = VK_IMAGE_USAGE_TRANSFER_SRC_BIT | VK_IMAGE_USAGE_SAMPLED_BIT;
+            windowReadable = (caps.supportedUsageFlags() & wanted) == wanted;
+            int swapUsage = VK_IMAGE_USAGE_TRANSFER_DST_BIT | VK_IMAGE_USAGE_COLOR_ATTACHMENT_BIT
+                | (windowReadable ? wanted : 0);
             VkSwapchainCreateInfoKHR info = VkSwapchainCreateInfoKHR.calloc(stack)
                 .sType$Default()
                 .surface(surface)
@@ -435,7 +527,7 @@ final class VulkanDevice {
                     VkExtent2D.calloc(stack)
                         .set(ew, eh))
                 .imageArrayLayers(1)
-                .imageUsage(VK_IMAGE_USAGE_TRANSFER_DST_BIT | VK_IMAGE_USAGE_COLOR_ATTACHMENT_BIT)
+                .imageUsage(swapUsage)
                 .imageSharingMode(VK_SHARING_MODE_EXCLUSIVE)
                 .preTransform(caps.currentTransform())
                 .compositeAlpha(VK_COMPOSITE_ALPHA_OPAQUE_BIT_KHR)
@@ -445,6 +537,7 @@ final class VulkanDevice {
             LongBuffer pSwapchain = stack.mallocLong(1);
             check(vkCreateSwapchainKHR(device, info, null, pSwapchain), "create the swapchain");
             swapchain = pSwapchain.get(0);
+            dropFetched();
             if (old != VK_NULL_HANDLE) vkDestroySwapchainKHR(device, old, null);
             vkGetSwapchainImagesKHR(device, swapchain, count, null);
             LongBuffer pImages = stack.mallocLong(count.get(0));
@@ -659,6 +752,8 @@ final class VulkanDevice {
      */
     VulkanImage acquireTarget() {
         if (DIRECT_OFF) return null;
+        // With VSync the next image may not be free until the next refresh: it is fetched at the end of the frame.
+        if (presentMode == VK_PRESENT_MODE_FIFO_KHR) return null;
         VkCommandBuffer cmd = cmd();
         if (acquiredFrame == frameNumber) return acquiredIndex >= 0 ? swapTargets[acquiredIndex] : null;
         acquiredFrame = frameNumber;
@@ -669,9 +764,14 @@ final class VulkanDevice {
             createSwapchain();
             if (needsRebuild) return null;
         }
-        try (MemoryStack stack = stackPush()) {
-            IntBuffer pIndex = stack.mallocInt(1);
+        fetchAhead = true;
+        acquiredIndex = takeFetched();
+        if (acquiredIndex < 0) {
             drainSubmits(); // the submit thread presents to the same swapchain: never use it at the same time
+            acquiredIndex = takeFetched();
+        }
+        if (acquiredIndex < 0) try (MemoryStack stack = stackPush()) {
+            IntBuffer pIndex = stack.mallocInt(1);
             long t0 = Stats.ON ? System.nanoTime() : 0;
             int acquired = vkAcquireNextImageKHR(
                 device,
@@ -703,10 +803,10 @@ final class VulkanDevice {
 
     /**
      * Drawing straight into the window's image saves copying the whole screen at the end of every frame (about 60 us
-     * of graphics card time at 1080p). Once the graphics card became a limit in fights, that measured about 6% more
-     * FPS and about 27% better 1% lows (2026-12-10, four alternating runs). CLIENTM_VK_DIRECT=0 turns it off.
+     * of graphics card time at 1080p). Fight benchmark: 2730 to 2978 FPS, same 1% lows (2026-12-11, four alternating
+     * runs). CLIENTM_VK_DIRECT=0 turns it off.
      */
-    private static final boolean DIRECT_OFF = "0".equals(System.getenv("CLIENTM_VK_DIRECT"));
+    static final boolean DIRECT_OFF = "0".equals(System.getenv("CLIENTM_VK_DIRECT"));
 
     // ------------------------------------------------------------------ the submit thread
 
@@ -834,18 +934,20 @@ final class VulkanDevice {
                     long td = Stats.ON ? System.nanoTime() : 0;
                     drainSubmits();
                     if (Stats.ON) Stats.drainNs += System.nanoTime() - td;
+                    index = takeFetched();
                     long ta = Stats.ON ? System.nanoTime() : 0;
-                    int acquired = vkAcquireNextImageKHR(
-                        device,
-                        swapchain,
-                        ACQUIRE_TIMEOUT_NS,
-                        imageReady[f],
-                        VK_NULL_HANDLE,
-                        pIndex);
+                    int acquired = index >= 0 ? VK_INCOMPLETE
+                        : vkAcquireNextImageKHR(
+                            device,
+                            swapchain,
+                            ACQUIRE_TIMEOUT_NS,
+                            imageReady[f],
+                            VK_NULL_HANDLE,
+                            pIndex);
                     if (Stats.ON) Stats.fAcquireNs += System.nanoTime() - ta;
                     if (acquired == VK_SUCCESS || acquired == VK_SUBOPTIMAL_KHR) index = pIndex.get(0);
                     // No image within the time limit (display off, window hidden): this frame is not shown.
-                    else if (acquired != VK_TIMEOUT && acquired != VK_NOT_READY) needsRebuild = true;
+                    else if (index < 0 && acquired != VK_TIMEOUT && acquired != VK_NOT_READY) needsRebuild = true;
                 }
                 stamp("present blit");
                 if (direct) {
@@ -984,6 +1086,7 @@ final class VulkanDevice {
                             if (presented == VK_ERROR_OUT_OF_DATE_KHR || presented == VK_SUBOPTIMAL_KHR)
                                 needsRebuild = true;
                             else if (presented != VK_SUCCESS) check(presented, "present a frame");
+                            fetchAhead(chain);
                         }
                     }
                     if (Stats.ON) Stats.presentDoneNs += System.nanoTime() - Stats.handoffStart;
@@ -1079,6 +1182,8 @@ final class VulkanDevice {
             for (long s : renderDone) vkDestroySemaphore(device, s, null);
             for (long v : swapViews) vkDestroyImageView(device, v, null);
             swapViews = new long[0];
+            for (Fetched f : fetched) vkDestroySemaphore(device, f.ready, null);
+            for (long signal : freeSignals) vkDestroySemaphore(device, signal, null);
             for (int i = 0; i < FRAMES_IN_FLIGHT; i++) {
                 if (imageReady[i] != 0) vkDestroySemaphore(device, imageReady[i], null);
                 if (frameDone[i] != 0) vkDestroyFence(device, frameDone[i], null);

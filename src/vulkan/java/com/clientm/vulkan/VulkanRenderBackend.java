@@ -426,6 +426,15 @@ public final class VulkanRenderBackend extends RenderBackend {
         return true;
     }
 
+    /** See VulkanRenderer.beginPicture. */
+    boolean beginPicture() {
+        return rnd().beginPicture();
+    }
+
+    void endPicture() {
+        rnd().endPicture();
+    }
+
     /** See VulkanRenderer.screenFromTexture. */
     boolean screenFromTexture(int texture, int framebuffer) {
         return rnd().screenFromTexture(texture, framebuffer);

@@ -23,6 +23,8 @@ final class VulkanImage {
 
     final int width, height, levels, format, aspect;
     final boolean depth;
+    /** Belongs to someone else (a swapchain image): never freed through this. */
+    private final boolean foreign;
     /** Bumped whenever an image is created or released: a render target may have changed. */
     static int generation;
 
@@ -50,6 +52,7 @@ final class VulkanImage {
         this.levels = 1;
         this.format = format;
         this.depth = false;
+        this.foreign = true;
         this.aspect = VK_IMAGE_ASPECT_COLOR_BIT;
         this.image = image;
         this.view = view;
@@ -62,6 +65,7 @@ final class VulkanImage {
         this.levels = Math.max(1, levels);
         this.format = format;
         this.depth = depth;
+        this.foreign = false;
         this.aspect = depth ? (Formats.hasStencil(format) ? VK_IMAGE_ASPECT_DEPTH_BIT | VK_IMAGE_ASPECT_STENCIL_BIT
             : VK_IMAGE_ASPECT_DEPTH_BIT) : VK_IMAGE_ASPECT_COLOR_BIT;
         if (Stats.ON) Stats.fImages++;
@@ -126,9 +130,14 @@ final class VulkanImage {
         return handle.get(0);
     }
 
+    boolean isForeign() {
+        return foreign;
+    }
+
     /** Frees the image once the graphics card can no longer be using it. */
     void release(VulkanDevice dev) {
         generation++;
+        if (foreign) return;
         final long img = image, mem = memory, v = view, av = attachView;
         final long[] lv = levelViews;
         image = memory = view = 0;
