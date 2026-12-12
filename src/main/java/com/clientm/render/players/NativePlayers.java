@@ -146,6 +146,10 @@ public final class NativePlayers {
         float minX, minY, minZ, sizeX, sizeY, sizeZ;
         float u0, v0, invTexW, invTexH, w, h, d;
         boolean mirror;
+        /** Each face's texture rectangle (min u, min v, max u, max v, 0-1), for {@link BoxOpacity}. */
+        final float[] faceUv = new float[24];
+        /** Has depth in every direction: a flat box's two sides are the same face and both can be seen. */
+        boolean closed;
     }
 
     private static final Map<ModelBox, BoxInfo> boxes = new IdentityHashMap<>();
@@ -174,6 +178,20 @@ public final class NativePlayers {
         b.sizeY = maxY - minY;
         b.sizeZ = maxZ - minZ;
         b.mirror = part.mirror;
+        b.closed = b.sizeX > 1e-4F && b.sizeY > 1e-4F && b.sizeZ > 1e-4F;
+        for (int f = 0; f < 6; f++) {
+            float u0 = Float.MAX_VALUE, v0 = Float.MAX_VALUE, u1 = -Float.MAX_VALUE, v1 = -Float.MAX_VALUE;
+            for (PositionTextureVertex v : quads[f].vertexPositions) {
+                u0 = Math.min(u0, v.texturePositionX);
+                v0 = Math.min(v0, v.texturePositionY);
+                u1 = Math.max(u1, v.texturePositionX);
+                v1 = Math.max(v1, v.texturePositionY);
+            }
+            b.faceUv[f * 4] = u0;
+            b.faceUv[f * 4 + 1] = v0;
+            b.faceUv[f * 4 + 2] = u1;
+            b.faceUv[f * 4 + 3] = v1;
+        }
         b.invTexW = 1F / part.textureWidth;
         b.invTexH = 1F / part.textureHeight;
         b.w = box.posX2 - box.posX1;
@@ -238,13 +256,14 @@ public final class NativePlayers {
         if (part.cubeList == null) return;
         for (int i = 0, n = part.cubeList.size(); i < n; i++) {
             BoxInfo b = box(part, (ModelBox) part.cubeList.get(i));
-            put(g, b, matrix, r, gr, bl, overlay, lightU, lightV, glintTime);
-            if (withGlint) put(glint, b, matrix, 1, 1, 1, overlay, lightU, lightV, glintTime);
+            boolean cull = BoxOpacity.opaque(g.texture, b);
+            put(g, b, matrix, r, gr, bl, overlay, lightU, lightV, glintTime, cull);
+            if (withGlint) put(glint, b, matrix, 1, 1, 1, overlay, lightU, lightV, glintTime, cull);
         }
     }
 
     private static void put(Group g, BoxInfo b, float[] m, float r, float gr, float bl, float[] overlay, float lightU,
-        float lightV, float glintTime) {
+        float lightV, float glintTime, boolean cull) {
         float[] a = g.reserve();
         int o = g.count * F;
         System.arraycopy(m, 0, a, o, 12);
@@ -255,7 +274,7 @@ public final class NativePlayers {
         a[o + 16] = b.sizeX;
         a[o + 17] = b.sizeY;
         a[o + 18] = b.sizeZ;
-        a[o + 19] = 0;
+        a[o + 19] = cull && !NO_CULL ? 1 : 0;
         a[o + 20] = b.u0;
         a[o + 21] = b.v0;
         a[o + 22] = b.invTexW;
@@ -501,6 +520,9 @@ public final class NativePlayers {
     private static final ByteBuffer flag = BufferUtils.createByteBuffer(16);
     private static final float[] glintRgb = new float[3];
 
+    /** CLIENTM_PLAYER_CULL=0 draws both sides of every box, as vanilla does. */
+    private static final boolean NO_CULL = "0".equals(System.getenv("CLIENTM_PLAYER_CULL"));
+
     private static final String VERT = "#version 330 core\n" + "layout(location = 0) in vec4 a_Corner;\n"
         + "layout(location = 1) in vec4 a_UvCoef;\n"
         + "layout(location = 2) in vec4 a_Normal;\n"
@@ -541,11 +563,16 @@ public final class NativePlayers {
         + "  vec4 p = vec4(a_BoxMin.xyz + c * a_BoxSize.xyz, 1.0);\n"
         + "  vec3 world = vec3(dot(a_Row0, p), dot(a_Row1, p), dot(a_Row2, p));\n"
         + "  vec4 eye = u_View * vec4(world, 1.0);\n"
-        + "  gl_Position = u_Proj * eye;\n"
-        + "  v_FogCoord = abs(eye.z);\n"
         + "  vec3 n = a_Normal.xyz;\n"
         + "  if (mirror) n.x = -n.x;\n"
         + "  n = normalize(vec3(dot(a_Row0.xyz, n), dot(a_Row1.xyz, n), dot(a_Row2.xyz, n)));\n"
+        // An opaque box's faces turned away from the camera are hidden by its own front: dropped before shading.
+        + "  if (a_BoxSize.w > 0.5 && dot(mat3(u_View) * n, eye.xyz) > 0.0) {\n"
+        + "    gl_Position = vec4(0.0, 0.0, 2.0, 1.0);\n"
+        + "    return;\n"
+        + "  }\n"
+        + "  gl_Position = u_Proj * eye;\n"
+        + "  v_FogCoord = abs(eye.z);\n"
         + "  float lit = min(1.0, 0.4 + 0.6 * max(dot(n, L0), 0.0) + 0.6 * max(dot(n, L1), 0.0));\n"
         + "  v_Lit = lit;\n"
         + "  v_Color = a_Color;\n"

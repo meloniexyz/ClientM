@@ -11,6 +11,7 @@
     "MixinRenderGlobal_LyricsSky",
     "MixinMinecraft_BenchProfile",
     "AccessorModelBox",
+    "AccessorThreadDownloadImageData",
     "AccessorEntityRenderer_Lightmap",
     "AccessorNetworkManager_Received",
     "MixinEffectRenderer_Amount",
