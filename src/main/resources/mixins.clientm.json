@@ -65,6 +65,7 @@
     "MixinParticleInstancer_StateEpoch",
     "MixinParticleRenderState_Cache",
     "MixinParticleRunSplitter_StateEpoch",
+    "MixinDataWatcher_FastRead",
     "MixinRenderBlocks_HideFoliage",
     "MixinTextureAtlasSprite_ClearGlass",
     "MixinRendererOptionPages_ClientM",
