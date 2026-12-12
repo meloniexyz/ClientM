@@ -70,6 +70,7 @@ public final class NativePlayers {
     static final class Group {
 
         final ResourceLocation texture;
+        BoxOpacity.Entry opacity;
         float[] data = new float[F * 32];
         int count;
         int base;
@@ -123,6 +124,7 @@ public final class NativePlayers {
         NativeItems.clearFrame();
         for (Group g : order) g.count = 0;
         order.clear();
+        BoxOpacity.nextFrame();
         glint.count = 0;
         total = 0;
     }
@@ -141,7 +143,12 @@ public final class NativePlayers {
     // ------------------------------------------------------------------ boxes
 
     /** What the shader needs about one ModelBox, read once from vanilla's own quads. */
+    private static int nextBoxId;
+
     static final class BoxInfo {
+
+        /** Small and unique, for per-texture tables in {@link BoxOpacity}. */
+        final int id = nextBoxId++;
 
         float minX, minY, minZ, sizeX, sizeY, sizeZ;
         float u0, v0, invTexW, invTexH, w, h, d;
@@ -256,7 +263,7 @@ public final class NativePlayers {
         if (part.cubeList == null) return;
         for (int i = 0, n = part.cubeList.size(); i < n; i++) {
             BoxInfo b = box(part, (ModelBox) part.cubeList.get(i));
-            boolean cull = BoxOpacity.opaque(g.texture, b);
+            boolean cull = BoxOpacity.opaque(g, b);
             put(g, b, matrix, r, gr, bl, overlay, lightU, lightV, glintTime, cull);
             if (withGlint) put(glint, b, matrix, 1, 1, 1, overlay, lightU, lightV, glintTime, cull);
         }

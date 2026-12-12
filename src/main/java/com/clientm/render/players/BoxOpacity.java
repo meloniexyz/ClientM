@@ -3,7 +3,6 @@ package com.clientm.render.players;
 import java.awt.image.BufferedImage;
 import java.io.InputStream;
 import java.util.HashMap;
-import java.util.IdentityHashMap;
 import java.util.Map;
 
 import javax.imageio.ImageIO;
@@ -28,39 +27,64 @@ final class BoxOpacity {
     /** The shader discards texels with alpha at or below 0.1. */
     private static final int MIN_ALPHA = 26;
 
-    private static final class Entry {
+    static final class Entry {
 
         BufferedImage image;
         boolean loaded;
-        final Map<NativePlayers.BoxInfo, Boolean> boxes = new IdentityHashMap<>();
+        /** Dropped by a resource reload: the group looks its entry up again. */
+        boolean stale;
+        /** Per {@link NativePlayers.BoxInfo#id}: 0 not checked yet, 1 see-through, 2 opaque. */
+        byte[] known = new byte[64];
+        int frame = -1;
+        BufferedImage frameImage;
     }
 
     private static final Map<ResourceLocation, Entry> entries = new HashMap<>();
     private static boolean listening;
+    private static int frame;
+
+    /** Called once per frame: the texture's image is looked up again at most once per frame. */
+    static void nextFrame() {
+        frame++;
+    }
 
     private BoxOpacity() {}
 
-    static boolean opaque(ResourceLocation texture, NativePlayers.BoxInfo b) {
+    static boolean opaque(NativePlayers.Group g, NativePlayers.BoxInfo b) {
         if (!b.closed) return false;
-        Entry e = entries.get(texture);
-        if (e == null) {
-            listen();
-            if (entries.size() > 512) entries.clear();
-            e = new Entry();
-            entries.put(texture, e);
+        Entry e = g.opacity;
+        if (e == null || e.stale) {
+            e = entries.get(g.texture);
+            if (e == null) {
+                listen();
+                if (entries.size() > 512) clear();
+                e = new Entry();
+                entries.put(g.texture, e);
+            }
+            g.opacity = e;
         }
-        BufferedImage image = image(texture, e);
-        if (image == null) return false;
-        if (image != e.image) {
-            e.image = image;
-            e.boxes.clear();
+        if (e.frame != frame) {
+            e.frame = frame;
+            BufferedImage image = image(g.texture, e);
+            if (image != null && image != e.image) {
+                e.image = image;
+                java.util.Arrays.fill(e.known, (byte) 0);
+            }
+            e.frameImage = image;
         }
-        Boolean known = e.boxes.get(b);
-        if (known == null) {
-            known = check(image, b);
-            e.boxes.put(b, known);
+        if (e.frameImage == null) return false;
+        if (b.id >= e.known.length) e.known = java.util.Arrays.copyOf(e.known, Math.max(b.id + 1, e.known.length * 2));
+        byte known = e.known[b.id];
+        if (known == 0) {
+            known = check(e.frameImage, b) ? (byte) 2 : (byte) 1;
+            e.known[b.id] = known;
         }
-        return known;
+        return known == 2;
+    }
+
+    private static void clear() {
+        for (Entry e : entries.values()) e.stale = true;
+        entries.clear();
     }
 
     private static BufferedImage image(ResourceLocation texture, Entry e) {
@@ -107,7 +131,7 @@ final class BoxOpacity {
         if (Minecraft.getMinecraft()
             .getResourceManager() instanceof IReloadableResourceManager) {
             ((IReloadableResourceManager) Minecraft.getMinecraft()
-                .getResourceManager()).registerReloadListener(manager -> entries.clear());
+                .getResourceManager()).registerReloadListener(manager -> clear());
         }
     }
 }
