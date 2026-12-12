@@ -129,12 +129,20 @@ public final class NativePlayers {
         total = 0;
     }
 
+    /** The same texture objects come back every frame, so they are looked up by identity before equality. */
+    private static final Map<ResourceLocation, Group> groupsByInstance = new IdentityHashMap<>();
+
     static Group group(ResourceLocation texture) {
-        Group g = groups.get(texture);
+        Group g = groupsByInstance.get(texture);
         if (g == null) {
-            if (groups.size() > 512) groups.clear();
-            g = new Group(texture);
-            groups.put(texture, g);
+            g = groups.get(texture);
+            if (g == null) {
+                if (groups.size() > 512) groups.clear();
+                g = new Group(texture);
+                groups.put(texture, g);
+            }
+            if (groupsByInstance.size() > 1024) groupsByInstance.clear();
+            groupsByInstance.put(texture, g);
         }
         if (g.count == 0 && !order.contains(g)) order.add(g);
         return g;
