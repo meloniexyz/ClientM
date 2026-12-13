@@ -22,12 +22,21 @@ public final class GlFramePacer {
     private static long pausedUntil;
     /** Markers in a row that were already done before the pause starts (the game is the slower side). */
     private static final int STREAK = Integer.getInteger("clientm.pace.streak", 24);
-    private static final long PAUSE_NANOS = 250_000_000L;
+    private static final long PAUSE_NANOS = pauseMs() * 1_000_000L;
+
+    private static long pauseMs() {
+        try {
+            return Long.parseLong(System.getenv("CLIENTM_PACE_PAUSE_MS"));
+        } catch (Exception e) {
+            return 10;
+        }
+    }
 
     /**
      * At the end of every frame, shown or not. Every {@code every} frames a marker goes into the graphics card's queue,
      * after waiting for the marker from two markers back: at most about 2 x every frames ahead. Markers cost the driver
-     * real time, so while they keep turning out already done, pacing pauses for a quarter second at a time.
+     * real time, so while they keep turning out already done, pacing pauses for 10 ms at a time
+     * (CLIENTM_PACE_PAUSE_MS).
      */
     public static void frame(int every) {
         if (fences == null) fences = new long[2];
