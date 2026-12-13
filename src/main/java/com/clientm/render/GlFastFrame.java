@@ -172,7 +172,7 @@ public final class GlFastFrame {
 
     private static java.lang.invoke.MethodHandle shaderPack;
     private static boolean shaderPackLooked, shaderPackOn;
-    private static int shaderPackAge;
+    private static long shaderPackNext;
 
     static boolean shaderPack() {
         if (!shaderPackLooked) {
@@ -187,8 +187,10 @@ public final class GlFastFrame {
                 shaderPackOn = true; // cannot tell: leave the frame alone
             }
         }
-        // Reads a file's date, so not every frame.
-        if (shaderPack != null && (shaderPackAge++ & 127) == 0) {
+        // Reads a file's date, so twice a second at most (every 128 frames was still 20+ disk checks a second).
+        long now = System.nanoTime();
+        if (shaderPack != null && now - shaderPackNext >= 0) {
+            shaderPackNext = now + 500_000_000L;
             try {
                 shaderPackOn = (boolean) shaderPack.invokeExact();
             } catch (Throwable t) {
