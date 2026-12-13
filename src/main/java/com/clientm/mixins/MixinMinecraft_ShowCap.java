@@ -20,6 +20,7 @@ public abstract class MixinMinecraft_ShowCap {
         at = @At(value = "INVOKE", target = "Lorg/lwjgl/opengl/Display;update()V", remap = false),
         require = 0)
     private void clientm$show(Operation<Void> original) {
+        com.clientm.render.FramePace.frame();
         // A skipped frame still reads the keyboard and mouse; only the hand-over to Windows is left out.
         if (FrameSubmitModule.skipShow()) Display.processMessages();
         else if (!ThreadSwap.swap()) {

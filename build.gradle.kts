@@ -63,6 +63,7 @@ dependencies {
     "vulkanCompileOnly"("org.lwjgl:lwjgl:3.4.2")
     "vulkanCompileOnly"("org.lwjgl:lwjgl-vulkan:3.4.2")
     "vulkanCompileOnly"("org.lwjgl:lwjgl-sdl:3.4.2")
+    "vulkanCompileOnly"("org.lwjgl:lwjgl-opengl:3.4.2")
     "vulkanCompileOnly"("org.lwjgl:lwjgl-shaderc:3.4.2")
     "vulkanCompileOnly"("org.lwjgl:lwjgl-spvc:3.4.2")
     // Angelica's records are compiled down to Java 8 and extend this library's Record stand-in.
