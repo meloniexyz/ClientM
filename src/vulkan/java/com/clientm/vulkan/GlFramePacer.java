@@ -14,28 +14,48 @@ public final class GlFramePacer {
 
     private static long[] fences;
     private static int next;
-    public static long waitNanos, frames, waits;
+    public static long waitNanos, frames, waits, pauses;
 
     private GlFramePacer() {}
 
-    private static int count;
+    private static int count, doneStreak;
+    private static long pausedUntil;
+    /** Markers in a row that were already done before the pause starts (the game is the slower side). */
+    private static final int STREAK = Integer.getInteger("clientm.pace.streak", 24);
+    private static final long PAUSE_NANOS = 250_000_000L;
 
     /**
      * At the end of every frame, shown or not. Every {@code every} frames a marker goes into the graphics card's queue,
-     * after waiting for the marker from two markers back: at most about 2 x every frames ahead.
+     * after waiting for the marker from two markers back: at most about 2 x every frames ahead. Markers cost the driver
+     * real time, so while they keep turning out already done, pacing pauses for a quarter second at a time.
      */
     public static void frame(int every) {
         if (fences == null) fences = new long[2];
         if (++count < every) return;
         count = 0;
+        if (pausedUntil != 0) {
+            if (System.nanoTime() - pausedUntil < 0) return;
+            pausedUntil = 0;
+        }
         long old = fences[next];
         if (old != 0) {
-            // Usually already done (the game is the slower side): then nothing is flushed or waited for.
+            // Usually already done when the game is the slower side: then nothing is flushed or waited for.
             if (GL32C.glClientWaitSync(old, 0, 0L) == GL32C.GL_TIMEOUT_EXPIRED) {
                 long t = System.nanoTime();
                 GL32C.glClientWaitSync(old, GL32C.GL_SYNC_FLUSH_COMMANDS_BIT, 100_000_000L);
                 waitNanos += System.nanoTime() - t;
                 waits++;
+                doneStreak = 0;
+            } else if (++doneStreak >= STREAK) {
+                doneStreak = 0;
+                GL32C.glDeleteSync(old);
+                fences[next] = 0;
+                long other = fences[next ^ 1];
+                if (other != 0) GL32C.glDeleteSync(other);
+                fences[next ^ 1] = 0;
+                pausedUntil = System.nanoTime() + PAUSE_NANOS;
+                pauses++;
+                return;
             }
             GL32C.glDeleteSync(old);
         }

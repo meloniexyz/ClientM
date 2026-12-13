@@ -23,8 +23,9 @@ import com.clientm.setting.BoolSetting;
  *
  * Even out frame times: with frames left out, a light scene lets the game run far ahead of the graphics card and then
  * wait almost a millisecond at each shown frame. A marker in the graphics card's queue every 3 frames keeps it at most
- * a few frames ahead, so the waiting is spread out: walk route 1% low 690 -> 1,048 at the same FPS, fights 1% low
- * +12% for 2.7% fewer FPS.
+ * a few frames ahead, so the waiting is spread out. Markers cost the driver time, so pacing pauses while they keep
+ * turning out already done (the game is the slower side). Walk 1% low 654 -> 953, fly 533 -> 615, fights 833 -> 882,
+ * average FPS the same or higher on all three.
  *
  * Hand frames over on a helper thread (off by default): the frames that are shown are handed to Windows by a thread
  * of ClientM's own, so the game goes on with the next frame meanwhile; it also lets NVIDIA's driver use its own worker
