@@ -7,6 +7,7 @@ import org.spongepowered.asm.mixin.Mixin;
 import org.spongepowered.asm.mixin.injection.At;
 
 import com.clientm.module.impl.FrameSubmitModule;
+import com.clientm.render.ThreadSwap;
 import com.llamalad7.mixinextras.injector.wrapoperation.Operation;
 import com.llamalad7.mixinextras.injector.wrapoperation.WrapOperation;
 
@@ -21,6 +22,9 @@ public abstract class MixinMinecraft_ShowCap {
     private void clientm$show(Operation<Void> original) {
         // A skipped frame still reads the keyboard and mouse; only the hand-over to Windows is left out.
         if (FrameSubmitModule.skipShow()) Display.processMessages();
-        else original.call();
+        else if (!ThreadSwap.swap()) {
+            ThreadSwap.waitDone(); // a hand-over still running when the helper was just turned off
+            original.call();
+        }
     }
 }

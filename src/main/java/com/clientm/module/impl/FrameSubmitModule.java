@@ -20,6 +20,11 @@ import com.clientm.setting.BoolSetting;
  * frame rates. In a world on OpenGL a frame that finishes less than 1 ms after the last shown one is drawn but not
  * handed over, so the next frame starts sooner. No monitor can show more than 1000 frames a second, so nothing on
  * screen changes; what is shown is at most 1 ms older.
+ *
+ * Hand frames over on a helper thread (off by default): the frames that are shown are handed to Windows by a thread
+ * of ClientM's own, so the game goes on with the next frame meanwhile; it also lets NVIDIA's driver use its own worker
+ * thread, which makes draw calls cheaper. About 4% more FPS in fights here, but the driver sometimes holds a hand-over
+ * back for a few milliseconds, so the slowest frames get slower.
  */
 public class FrameSubmitModule extends Module {
 
@@ -38,6 +43,14 @@ public class FrameSubmitModule extends Module {
     private final BoolSetting batchSync = add(new BoolSetting("batchSync", "Fewer GPU sync points", true));
     private final BoolSetting gpuPriority = add(new BoolSetting("gpuPriority", "High GPU priority (Windows)", true));
     private final BoolSetting showCap = add(new BoolSetting("showCap", "Show at most 1000 frames a second", true));
+    private final BoolSetting helperSwap = add(
+        new BoolSetting("helperSwap", "Hand frames over on a helper thread (more FPS, less even)", false));
+
+    /** Read by {@link com.clientm.render.ThreadSwap} for each frame that is shown. */
+    public static boolean helperSwap() {
+        FrameSubmitModule m = instance;
+        return m != null && m.enabled && m.helperSwap.value;
+    }
 
     public FrameSubmitModule() {
         super("framesubmit", "Fast Frame Submit", Category.PERFORMANCE, true);

@@ -62,6 +62,7 @@ public final class GlFastFrame {
 
     /** Right before the game binds its framebuffer for the frame. */
     public static void frameStart(Minecraft mc) {
+        ThreadSwap.waitDone();
         if (!coresKept && !OFF && mc.theWorld != null && openGl()) keepCores();
         restore(mc); // a frame that ended in an exception
         Framebuffer fb = mc.getFramebuffer();
