@@ -20,6 +20,7 @@
     "MixinShaderCache_Warmup",
     "MixinMinecraft_Warmup",
     "MixinMinecraft_ShowCap",
+    "MixinGbufferPrograms_Defaults",
     "MixinRenderManager_Culling",
     "MixinScreenShotHelper_Direct",
     "MixinHUDCaching_TilePaste",
