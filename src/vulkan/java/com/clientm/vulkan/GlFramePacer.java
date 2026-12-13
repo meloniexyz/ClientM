@@ -21,7 +21,16 @@ public final class GlFramePacer {
     private static int count, doneStreak;
     private static long pausedUntil;
     /** Markers in a row that were already done before the pause starts (the game is the slower side). */
-    private static final int STREAK = Integer.getInteger("clientm.pace.streak", 24);
+    private static final int STREAK = streak();
+
+    private static int streak() {
+        try {
+            return Integer.parseInt(System.getenv("CLIENTM_PACE_STREAK"));
+        } catch (Exception e) {
+            return 24;
+        }
+    }
+
     private static final long PAUSE_NANOS = pauseMs() * 1_000_000L;
 
     private static long pauseMs() {
