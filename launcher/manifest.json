@@ -28,13 +28,12 @@
     { "file": "lwjgl3ify-3.0.33.jar", "size": 8266932, "sha256": "e6763321e86d2f82685adbe33f02fe9a090029d39b9ac1f0ce6928477cdbd673", "url": "https://github.com/GTNewHorizons/lwjgl3ify/releases/download/3.0.33/lwjgl3ify-3.0.33.jar" }
   ],
   "jvmFlags": [
-    "-XX:+UseG1GC",
-    "-XX:MaxGCPauseMillis=30",
-    "-XX:+UnlockExperimentalVMOptions",
-    "-XX:G1NewSizePercent=30",
+    "-XX:+UseShenandoahGC",
+    "-XX:ShenandoahGCMode=generational",
     "-XX:+AlwaysPreTouch",
     "-XX:+DisableExplicitGC",
-    "-XX:+ParallelRefProcEnabled"
+    "-XX:ReservedCodeCacheSize=512m",
+    "-XX:MetaspaceSize=256m"
   ],
   "defaultHeapGb": 3
 }

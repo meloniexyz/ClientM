@@ -24,9 +24,9 @@ import me.eigenraven.lwjgl3ify.api.Lwjgl3Aware;
  * Everything else (the built-in server, chunk building, sound) may still run anywhere. CLIENTM_CORES=0 turns this off.
  */
 @Lwjgl3Aware
-final class GameCores {
+public final class GameCores {
 
-    private static final Logger LOG = LogManager.getLogger("ClientM/Vulkan");
+    private static final Logger LOG = LogManager.getLogger("ClientM/Cores");
 
     /** The cores to stay on, one bit each; 0: anywhere. */
     private static long cores;
@@ -35,8 +35,8 @@ final class GameCores {
 
     private GameCores() {}
 
-    /** Keeps the calling thread on the chosen cores. */
-    static synchronized void keepThisThread() {
+    /** Keeps the calling thread on the chosen cores. On OpenGL, com.clientm.render.GlFastFrame calls it by name. */
+    public static synchronized void keepThisThread() {
         if (broken || Platform.get() != Platform.WINDOWS) return;
         try {
             if (!looked) {

@@ -526,6 +526,11 @@ public final class ScreenshotTour {
     @SubscribeEvent
     public void onRender(TickEvent.RenderTickEvent event) {
         if (!benching || event.phase != TickEvent.Phase.START || mc.thePlayer == null) return;
+        if (mc.currentScreen != null) {
+            // A key meant for another program opened a menu: the numbers are off, so say so.
+            ClientM.LOG.warn("Benchmark disturbed: closed {}", mc.currentScreen);
+            mc.displayGuiScreen(null);
+        }
         long now = System.nanoTime();
         if (benchStart == 0) {
             benchStart = now;

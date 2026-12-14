@@ -75,6 +75,15 @@ val notShared = listOf(
     "com/clientm/module/impl/FrameSubmitModule.java",
     "com/clientm/module/impl/CustomSkiesModule.java",
     "com/clientm/render/ChunkSafetyNet.java",
+    "com/clientm/render/GlFastFrame.java",    // Angelica on OpenGL
+    "com/clientm/render/GlHudPaste.java",
+    "com/clientm/render/EntityCulling.java",
+    "com/clientm/render/LightBudget.java",
+    "com/clientm/render/GlShaderWarmup.java",
+    "com/clientm/render/ThreadSwap.java",
+    "com/clientm/render/FramePace.java",
+    "com/clientm/render/ClassWarmup.java",
+    "com/clientm/debug/GlFrameTimer.java",
     "com/clientm/render/players/",            // native player renderer (Angelica / GL 3.3 path)
     "com/clientm/module/impl/NativePlayersModule.java",
     "mixins.clientm.json",                    // replaced by this folder's

@@ -24,6 +24,18 @@ val tunedFlags = listOf(
     "-XX:+ParallelRefProcEnabled",
 )
 
+// Java 25 (runClient25, and the launcher through its manifest): generational Shenandoah, which moves memory while the
+// game runs. G1 stopped the game for 18-26 ms each time; this stops it for 0.5 ms, at the same FPS (2026-12-11). The
+// larger code cache and metaspace start keep Java from collecting only to make room in those.
+val tunedFlags25 = listOf(
+    "-XX:+UseShenandoahGC",
+    "-XX:ShenandoahGCMode=generational",
+    "-XX:+AlwaysPreTouch",
+    "-XX:+DisableExplicitGC",
+    "-XX:ReservedCodeCacheSize=512m",
+    "-XX:MetaspaceSize=256m",
+)
+
 // A launch can still try other settings without editing this file:
 //   CLIENTM_HEAP=4G             fixed heap size
 //   CLIENTM_JVM_ARGS="-XX:..."  extra JVM flags, separated by spaces (replaces the tuned set on runClient21)
@@ -34,7 +46,7 @@ tasks.withType<JavaExec>().matching { it.name.startsWith("runClient") }.configur
         minHeapSize = it
         maxHeapSize = it
     }
-    val extra = System.getenv("CLIENTM_JVM_ARGS")?.trim()?.split(" ") ?: if (modernJava) tunedFlags else null
+    val extra = System.getenv("CLIENTM_JVM_ARGS")?.trim()?.split(" ") ?: if (name == "runClient25") tunedFlags25 else if (modernJava) tunedFlags else null
     extra?.let { jvmArgs(it) }
 }
 
@@ -51,6 +63,7 @@ dependencies {
     "vulkanCompileOnly"("org.lwjgl:lwjgl:3.4.2")
     "vulkanCompileOnly"("org.lwjgl:lwjgl-vulkan:3.4.2")
     "vulkanCompileOnly"("org.lwjgl:lwjgl-sdl:3.4.2")
+    "vulkanCompileOnly"("org.lwjgl:lwjgl-opengl:3.4.2")
     "vulkanCompileOnly"("org.lwjgl:lwjgl-shaderc:3.4.2")
     "vulkanCompileOnly"("org.lwjgl:lwjgl-spvc:3.4.2")
     // Angelica's records are compiled down to Java 8 and extend this library's Record stand-in.
