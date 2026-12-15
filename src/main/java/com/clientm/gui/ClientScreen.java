@@ -22,6 +22,7 @@ import com.clientm.setting.ActionSetting;
 import com.clientm.setting.BoolSetting;
 import com.clientm.setting.ChoiceSetting;
 import com.clientm.setting.IntSetting;
+import com.clientm.setting.KeySetting;
 import com.clientm.setting.Setting;
 
 /**
@@ -89,6 +90,8 @@ public class ClientScreen extends GuiScreen {
     private HudModule dragging;
     private int dragOffX, dragOffY;
     private IntSetting sliding;
+    /** The key setting waiting for a key, if any. */
+    private KeySetting binding;
     /** The Kangetsu Lyrics slider being dragged, if any. */
     private com.kangetsulyrics.setting.NumberSetting lyricSliding;
 
@@ -544,6 +547,17 @@ public class ClientScreen extends GuiScreen {
                 text(f.trim(a.name, lw - bw - 16), mx + 6, y + 5, TEXT);
                 round(right - 6 - bw, y + 2, bw, 12, 2, hover && mouseX >= right - 6 - bw ? ACCENT : SWITCH_OFF);
                 centred(a.button, right - 6 - bw, y + 2, bw, 12, TEXT);
+            } else if (s instanceof KeySetting) {
+                int x = right - 6 - SLIDER_W;
+                text(f.trim(s.name, lw - SLIDER_W - 20), mx + 6, y + 5, TEXT);
+                round(x, y + 2, SLIDER_W, 12, 2, s == binding ? ACCENT : SWITCH_OFF);
+                centred(
+                    f.trim(s == binding ? "Press a key" : ((KeySetting) s).label(), SLIDER_W - 4),
+                    x,
+                    y + 2,
+                    SLIDER_W,
+                    12,
+                    TEXT);
             }
         }
         scrollbar(sx + sw - 5, bodyY, bodyH, rows * ROW, listScroll);
@@ -711,6 +725,12 @@ public class ClientScreen extends GuiScreen {
 
     @Override
     protected void mouseClicked(int mouseX, int mouseY, int button) {
+        if (binding != null) {
+            // Other mouse buttons can be bound too; a left click only stops waiting
+            if (button > 0) binding.bind(button - 100);
+            binding = null;
+            return;
+        }
         if (!panelOpen) {
             if (button == 0 && in(mouseX, mouseY, reopenX(), 6, 60, 16)) {
                 panelOpen = true;
@@ -822,11 +842,19 @@ public class ClientScreen extends GuiScreen {
         } else if (s instanceof ActionSetting) {
             ActionSetting a = (ActionSetting) s;
             if (mouseX >= right - 18 - f.width(a.button)) a.action.run();
+        } else if (s instanceof KeySetting) {
+            binding = (KeySetting) s;
         }
     }
 
     @Override
     protected void keyTyped(char c, int key) {
+        if (binding != null) {
+            // Esc clears the key, as in Controls
+            binding.bind(key == Keyboard.KEY_ESCAPE ? Keyboard.KEY_NONE : key);
+            binding = null;
+            return;
+        }
         if (searchFocus && view == View.GRID) {
             if (key == Keyboard.KEY_ESCAPE || key == Keyboard.KEY_RETURN) {
                 searchFocus = false;

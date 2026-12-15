@@ -5,6 +5,7 @@ import java.util.List;
 
 import net.minecraft.client.Minecraft;
 
+import com.clientm.setting.KeySetting;
 import com.clientm.setting.Setting;
 
 /** A toggleable client feature. HUD features extend {@link HudModule}. */
@@ -17,6 +18,8 @@ public abstract class Module {
     public final Category category;
     public final List<Setting> settings = new ArrayList<>();
     public boolean enabled;
+    /** Turns the module on and off in game, or null. */
+    public KeySetting toggleKey;
 
     protected Module(String id, String name, Category category, boolean enabledByDefault) {
         this.id = id;
@@ -28,6 +31,11 @@ public abstract class Module {
     protected <T extends Setting> T add(T setting) {
         settings.add(setting);
         return setting;
+    }
+
+    /** Adds a key (none by default) that turns the module on and off in game. */
+    protected void addToggleKey() {
+        toggleKey = add(new KeySetting("toggleKey", "Key to turn it on / off", "Toggle " + name, 0));
     }
 
     /** Called once per client tick while enabled (or while the HUD editor is open). */

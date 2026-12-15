@@ -58,3 +58,9 @@ under Settings in the launcher.
 The mod project is based on the GTNewHorizons ExampleMod1.7.10 template (MIT, see `LICENSE`). ClientM depends at run
 time on Angelica, Hodgepodge, GTNHLib, GTNHExtLib, UniMixins and lwjgl3ify, which the launcher downloads from their
 own GitHub releases. Minecraft itself is downloaded from Mojang's servers and is not included.
+
+Motion Blur is [PolyBlur](https://github.com/Polyfrost/PolyBlur) by Polyfrost, ported to ClientM. PolyBlur is licensed
+under the GNU General Public License, version 3: that covers `src/main/java/com/clientm/polyblur/` and
+`src/main/resources/assets/clientm/polyblur/` (the license is in there as `LICENSE.txt`), and because the built mod
+contains it, the ClientM jar as a whole is distributed under the GPL-3.0. ClientM's own source files stay under the MIT
+license. The phosphor shader in PolyBlur is by TheKodeToad (Sol Client).

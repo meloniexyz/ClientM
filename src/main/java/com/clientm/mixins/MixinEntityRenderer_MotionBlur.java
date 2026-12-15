@@ -8,8 +8,12 @@ import org.spongepowered.asm.mixin.injection.Inject;
 import org.spongepowered.asm.mixin.injection.callback.CallbackInfo;
 
 import com.clientm.module.impl.MotionBlurModule;
+import com.clientm.module.impl.SaturationModule;
 
-/** Motion blur runs right after the world and the hand are drawn, before the HUD (both renderWorld calls). */
+/**
+ * Motion blur, then Color Saturation, run right after the world and the hand are drawn, before the HUD (both
+ * renderWorld calls).
+ */
 @Mixin(EntityRenderer.class)
 public abstract class MixinEntityRenderer_MotionBlur {
 
@@ -22,5 +26,12 @@ public abstract class MixinEntityRenderer_MotionBlur {
         require = 0)
     private void clientm$motionBlur(float partialTicks, CallbackInfo ci) {
         MotionBlurModule.afterWorld();
+        SaturationModule.afterWorld();
+    }
+
+    /** The blur can treat the world and the held item differently. */
+    @Inject(method = "renderHand", at = @At("HEAD"))
+    private void clientm$beforeHand(float partialTicks, int pass, CallbackInfo ci) {
+        MotionBlurModule.beforeHand();
     }
 }

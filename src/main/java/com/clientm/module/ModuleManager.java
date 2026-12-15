@@ -121,6 +121,10 @@ public class ModuleManager {
         register(new com.clientm.module.impl.CrosshairModule());
         register(new com.clientm.module.impl.ChatModule());
         register(new com.clientm.module.impl.MotionBlurModule());
+        register(new com.clientm.module.impl.SaturationModule());
+        register(new com.clientm.module.impl.HungerModule());
+        register(new com.clientm.module.impl.FreelookModule());
+        register(new com.clientm.module.impl.NullMoveModule());
         register(new com.clientm.module.impl.KangetsuLyricsModule());
         load();
         ClientRegistry.registerKeyBinding(menuKey);
@@ -168,7 +172,9 @@ public class ModuleManager {
     @SubscribeEvent
     public void onRenderTick(TickEvent.RenderTickEvent event) {
         if (event.phase != TickEvent.Phase.START) return;
+        com.clientm.polyblur.PolyBlur.tick();
         com.clientm.render.NametagCache.frameStart();
+        com.clientm.module.impl.FreelookModule.frame();
     }
 
     private int shaderCheck;
@@ -187,7 +193,7 @@ public class ModuleManager {
         }
     }
 
-    private static void chat(String text) {
+    public static void chat(String text) {
         net.minecraft.client.Minecraft mc = net.minecraft.client.Minecraft.getMinecraft();
         if (mc.thePlayer != null)
             mc.thePlayer.addChatMessage(new net.minecraft.util.ChatComponentText("§cClientM §7» §f" + text));
@@ -303,6 +309,13 @@ public class ModuleManager {
         }
         if (Minecraft.getMinecraft().thePlayer == null) return;
         checkShaderPack();
+        for (Module m : all) {
+            if (m.toggleKey == null || !m.toggleKey.key.isPressed() || Minecraft.getMinecraft().currentScreen != null)
+                continue;
+            m.setEnabled(!m.enabled);
+            save();
+            chat(m.name + (m.enabled ? " on" : " off"));
+        }
         if (!appliedOnJoin) {
             // Saved settings that reach into other mods are applied once the game is fully up.
             appliedOnJoin = true;
@@ -339,6 +352,17 @@ public class ModuleManager {
     public void onCrosshairPost(RenderGameOverlayEvent.Post event) {
         if (event.type != RenderGameOverlayEvent.ElementType.CROSSHAIRS) return;
         com.clientm.module.impl.HitMarkerModule.draw(event.resolution);
+    }
+
+    @SubscribeEvent
+    public void onFoodPost(RenderGameOverlayEvent.Post event) {
+        if (event.type != RenderGameOverlayEvent.ElementType.FOOD) return;
+        com.clientm.module.impl.HungerModule.afterFood(event.resolution);
+    }
+
+    @SubscribeEvent
+    public void onTooltip(net.minecraftforge.event.entity.player.ItemTooltipEvent event) {
+        com.clientm.module.impl.HungerModule.addTooltip(event.itemStack, event.toolTip);
     }
 
     @SubscribeEvent

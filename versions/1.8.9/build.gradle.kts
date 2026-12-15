@@ -117,6 +117,8 @@ val renames = listOf(
     Regex("""\.func_147674_a\(""") to ".create(", // PositionedSoundRecord
     Regex("""\.func_96539_a\(""") to ".getObjectiveInDisplaySlot(",
     Regex("""\.func_96534_i\(""") to ".getSortedScores(",
+    Regex("""\.func_150905_g\(""") to ".getHealAmount(", // ItemFood
+    Regex("""\.func_150906_h\(""") to ".getSaturationModifier(",
     Regex("""\.func_147447_a\(""") to ".rayTraceBlocks(",
     Regex("""\bmouseMovedOrUp\b""") to "mouseReleased",
     // Interface the session mixin implements; Mixin forbids loading anything from the mixin package itself.

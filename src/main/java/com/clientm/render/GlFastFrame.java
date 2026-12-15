@@ -19,7 +19,8 @@ import com.clientm.module.Module;
  * Also left out in a world: the clear of the window the frame starts with and the overlay setup it ends with (for a
  * Twitch stream indicator), whose results are never seen, and the flush right before the swap, which flushes itself.
  *
- * Not used with a shader pack or motion blur (both read the framebuffer's image), nor without focus. CLIENTM_GL_FAST=0
+ * Not used with a shader pack, motion blur or Color Saturation (all read the framebuffer's image), nor without focus.
+ * CLIENTM_GL_FAST=0
  * turns all of it off; CLIENTM_GL_DIRECT=0 only the drawing into the window.
  */
 public final class GlFastFrame {
@@ -75,6 +76,7 @@ public final class GlFastFrame {
             || !OpenGlHelper.isFramebufferEnabled()
             || !(UNFOCUSED_TOO || Display.isActive())
             || motionBlur()
+            || com.clientm.module.impl.SaturationModule.active()
             || shaderPack()) return;
         realId = fb.framebufferObject;
         fb.framebufferObject = 0;
@@ -175,7 +177,7 @@ public final class GlFastFrame {
     private static boolean shaderPackLooked, shaderPackOn;
     private static long shaderPackNext;
 
-    static boolean shaderPack() {
+    public static boolean shaderPack() {
         if (!shaderPackLooked) {
             shaderPackLooked = true;
             try {

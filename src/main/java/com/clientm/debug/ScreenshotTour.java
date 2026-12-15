@@ -61,6 +61,9 @@ public final class ScreenshotTour {
     @SubscribeEvent
     public void onTick(TickEvent.ClientTickEvent event) {
         if (event.phase != TickEvent.Phase.END) return;
+        // Kangetsu Lyrics costs FPS: off in every test run (not saved)
+        com.kangetsulyrics.LyricsSettings lyrics = com.kangetsulyrics.KangetsuLyrics.SETTINGS;
+        if (lyrics != null && lyrics.isEnabled()) lyrics.setEnabled(false);
         if ("clientmenu".equals(System.getenv("CLIENTM_TOUR"))) {
             clientMenuTour();
             return;
@@ -1236,6 +1239,12 @@ public final class ScreenshotTour {
             if ("1".equals(System.getenv("CLIENTM_SWAP_HITFIX_OFF"))) module("hitfix").setEnabled(false);
             if ("1".equals(System.getenv("CLIENTM_SWAP_LAZY_OFF"))) module("lazychunks").setEnabled(false);
             swapStart = System.nanoTime();
+            return;
+        }
+        if ("effects".equals(System.getenv("CLIENTM_TOUR"))) {
+            if (step++ > 0) return;
+            noonAndClear();
+            EffectsTest.start();
             return;
         }
         if ("blur".equals(System.getenv("CLIENTM_TOUR"))) {

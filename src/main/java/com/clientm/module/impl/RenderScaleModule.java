@@ -118,6 +118,14 @@ public class RenderScaleModule extends Module {
         return true;
     }
 
+    /** The image the world is drawn into right now: the smaller one while it is in use, else the game's main image. */
+    public static Framebuffer worldTarget() {
+        RenderScaleModule m = instance;
+        return m != null && m.active ? m.small
+            : Minecraft.getMinecraft()
+                .getFramebuffer();
+    }
+
     /** After the world is drawn: stretches it onto the full-size image and goes back to drawing there. */
     public static void endWorld() {
         RenderScaleModule m = instance;

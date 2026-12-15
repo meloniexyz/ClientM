@@ -43,4 +43,7 @@ Before compiling, the shared sources go through a small preprocessor (`preproces
 ./gradlew runClient                    # dev client
 ./gradlew runClient -Pclientm.smoke    # title screen, a test world (HUD, glint, nametag, chat), third person, the
                                        # ClientM menu: screenshots in run/screenshots, then it quits
+CLIENTM_TOUR=effects ./gradlew runClient -Pclientm.smoke
+                                       # Motion Blur, Hunger Saturation, Color Saturation, Freelook, Null Move: pictures and a
+                                       # pass/fail report in the log (1.7.10: CLIENTM_TOUR=effects, runClient25)
 ```

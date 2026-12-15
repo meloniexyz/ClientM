@@ -71,6 +71,9 @@ public class SmokeTest {
     @SubscribeEvent
     public void onTick(TickEvent.ClientTickEvent event) {
         if (event.phase != TickEvent.Phase.END) return;
+        // Kangetsu Lyrics costs FPS: off in every test run (not saved)
+        com.kangetsulyrics.LyricsSettings lyrics = com.kangetsulyrics.KangetsuLyrics.SETTINGS;
+        if (lyrics != null && lyrics.isEnabled()) lyrics.setEnabled(false);
         Minecraft mc = Minecraft.getMinecraft();
         if (!started && mc.currentScreen != null && mc.currentScreen.getClass().getName().contains("MainMenu")) {
             if (++titleTicks == 40) shot("clientm-smoke-title.png");
@@ -120,6 +123,11 @@ public class SmokeTest {
             cmd("/summon Zombie ~ ~ ~4 {CustomName:\"ClientM nametag\",CustomNameVisible:1,NoAI:1,Silent:1}");
             cmd("/say ClientM chat on 1.8.9");
         } else if (t == 120) {
+            if ("effects".equals(System.getenv("CLIENTM_TOUR"))) {
+                t = 1000; // the effects test takes over, and quits
+                EffectsTest.start();
+                return;
+            }
             shot("clientm-smoke.png");
             mc.gameSettings.thirdPersonView = 2;
         } else if (t == 150) {
