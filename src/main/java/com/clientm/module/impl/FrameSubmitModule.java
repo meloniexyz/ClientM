@@ -4,6 +4,7 @@ import com.clientm.ClientM;
 import com.clientm.module.Category;
 import com.clientm.module.Module;
 import com.clientm.render.GlFastFrame;
+import com.clientm.render.ObsWatch;
 import com.clientm.setting.BoolSetting;
 
 /**
@@ -31,6 +32,13 @@ import com.clientm.setting.BoolSetting;
  * of ClientM's own, so the game goes on with the next frame meanwhile; it also lets NVIDIA's driver use its own worker
  * thread, which makes draw calls cheaper. About 4% more FPS in fights here, but the driver sometimes holds a hand-over
  * back for a few milliseconds, so the slowest frames get slower.
+ *
+ * Make room for OBS (on by default): OBS needs a little of the graphics card every frame to copy, compose and convert
+ * the picture it records. While the game asks for high GPU priority and keeps several frames queued, that work waits
+ * behind the game's and recordings come out with frames missing ("rendering lag" in OBS's stats). While OBS is running
+ * (see {@link ObsWatch}) the GPU priority goes back to normal and the game keeps fewer frames queued (OpenGL: a pacing
+ * marker every frame; Vulkan: two frames in flight instead of three). There is no frame cap. Everything goes back as
+ * soon as OBS closes.
  */
 public class FrameSubmitModule extends Module {
 
@@ -52,6 +60,25 @@ public class FrameSubmitModule extends Module {
     private final BoolSetting evenFrames = add(new BoolSetting("evenFrames", "Even out frame times", true));
     private final BoolSetting helperSwap = add(
         new BoolSetting("helperSwap", "Hand frames over on a helper thread (more FPS, less even)", false));
+    private final BoolSetting obsRoom = add(
+        new BoolSetting("obsRoom", "Make room for OBS while it is open (smoother recordings)", true));
+
+    private static boolean obsLogged;
+
+    /**
+     * True while OBS is running and "Make room for OBS" is on (also when the module itself is off: a queue of frames
+     * starves OBS either way). Read each frame by {@link com.clientm.render.FramePace} and each tick by the module
+     * manager, which tells the Vulkan renderer.
+     */
+    public static boolean makeRoomForObs() {
+        FrameSubmitModule m = instance;
+        boolean room = m != null && m.obsRoom.value && ObsWatch.running();
+        if (room != obsLogged) {
+            obsLogged = room;
+            ClientM.LOG.info(room ? "OBS is open: making room for it" : "OBS closed: full speed again");
+        }
+        return room;
+    }
 
     /** Read by {@link com.clientm.render.FramePace} each frame. */
     public static boolean evenFrames() {
@@ -98,7 +125,7 @@ public class FrameSubmitModule extends Module {
 
     @Override
     public void onTick() {
-        setPriority(gpuPriority.value ? HIGH : NORMAL);
+        setPriority(gpuPriority.value && !makeRoomForObs() ? HIGH : NORMAL);
     }
 
     @Override

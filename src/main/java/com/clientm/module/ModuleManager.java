@@ -180,6 +180,8 @@ public class ModuleManager {
     private int shaderCheck;
     /** The VSync option as last sent to the Vulkan renderer (null: not yet). */
     private Boolean appliedVsync;
+    /** "Make room for OBS" as last sent to the Vulkan renderer. */
+    private boolean appliedObsRoom;
     private boolean shaderWarned;
 
     /** Calls a no-argument static method of the Vulkan renderer's gate (null on OpenGL-only launches). */
@@ -295,6 +297,11 @@ public class ModuleManager {
         // #if MC189
         // #else
         com.clientm.render.ChunkSafetyNet.tick();
+        boolean obsRoom = com.clientm.module.impl.FrameSubmitModule.makeRoomForObs();
+        if (obsRoom != appliedObsRoom) {
+            appliedObsRoom = obsRoom;
+            vulkanGate(obsRoom ? "obsRoomOn" : "obsRoomOff");
+        }
         // #endif
         boolean vsync = Minecraft.getMinecraft().gameSettings.enableVsync;
         if (appliedVsync == null || appliedVsync != vsync) {

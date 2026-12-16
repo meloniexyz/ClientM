@@ -145,6 +145,15 @@ public final class VulkanGate {
             .setVSyncMode(com.gtnewhorizons.angelica.glsm.backend.VSyncMode.OFF);
     }
 
+    /** "Make room for OBS" (sent by ClientM's main mod while OBS is open): fewer frames in flight. */
+    public static void obsRoomOn() {
+        VulkanDevice.obsRoom = true;
+    }
+
+    public static void obsRoomOff() {
+        VulkanDevice.obsRoom = false;
+    }
+
     /** Nanoseconds the game has waited for the graphics card so far (0 on OpenGL). See VulkanDevice.gpuWaitNs. */
     public static long gpuWaitNanos() {
         return engaged ? VulkanDevice.gpuWaitNs : 0L;
