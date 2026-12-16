@@ -866,6 +866,24 @@ final class VulkanDevice {
      */
     static volatile long gpuWaitNs;
 
+    /**
+     * While OBS is open ("Make room for OBS", set through VulkanGate): frames the CPU may record ahead of the graphics
+     * card, in place of {@link #FRAMES_IN_FLIGHT}. Fewer queued frames let OBS's own work reach the graphics card
+     * sooner. CLIENTM_OBS_VK_FRAMES=1..4 for testing.
+     */
+    static volatile boolean obsRoom;
+
+    private static final int OBS_FRAMES = obsFrames();
+
+    private static int obsFrames() {
+        try {
+            String v = System.getenv("CLIENTM_OBS_VK_FRAMES");
+            return v == null ? 2 : Math.max(1, Math.min(4, Integer.parseInt(v.trim())));
+        } catch (NumberFormatException e) {
+            return 2;
+        }
+    }
+
     private void beginFrame() {
         long tb = Stats.ON ? System.nanoTime() : 0;
         beginFrameTimed();
@@ -879,6 +897,14 @@ final class VulkanDevice {
             int prev = (int) ((frameNumber - 1) % FRAMES_IN_FLIGHT);
             if (slotFrame[prev] > submittedFrame) drainSubmits();
             vkWaitForFences(device, frameDone[prev], true, Long.MAX_VALUE);
+        } else if (obsRoom && OBS_FRAMES < FRAMES_IN_FLIGHT && frameNumber >= OBS_FRAMES) {
+            // Making room for OBS: wait for the frame OBS_FRAMES back, not FRAMES_IN_FLIGHT back. Its slot has not
+            // been reused yet, so its fence still stands for that frame.
+            int older = (int) ((frameNumber - OBS_FRAMES) % FRAMES_IN_FLIGHT);
+            if (slotFrame[older] > submittedFrame) drainSubmits();
+            long t0 = System.nanoTime();
+            vkWaitForFences(device, frameDone[older], true, Long.MAX_VALUE);
+            gpuWaitNs += System.nanoTime() - t0;
         }
         slot = (int) (frameNumber % FRAMES_IN_FLIGHT);
         if (slotFrame[slot] > submittedFrame) drainSubmits();
