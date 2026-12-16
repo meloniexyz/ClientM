@@ -3,15 +3,20 @@ package com.clientm.render;
 import java.io.BufferedReader;
 import java.io.InputStreamReader;
 import java.lang.reflect.Method;
+import java.util.HashSet;
 import java.util.Iterator;
 import java.util.Locale;
 import java.util.Optional;
+import java.util.Set;
 
 import com.clientm.ClientM;
 
 /**
  * Notices when OBS Studio is running, so "Make room for OBS" (Fast Frame Submit) can give it a share of the graphics
  * card. Looks every few seconds on a low-priority thread of its own; the game loop only reads a flag.
+ *
+ * Windows does not tell a normal game the path of programs run as administrator, which is how OBS is often run. Their
+ * names come from tasklist, asked only when such a program has newly started.
  *
  * CLIENTM_OBS=1 acts as if OBS were always running (for testing), CLIENTM_OBS=0 as if never.
  */
@@ -25,6 +30,9 @@ public final class ObsWatch {
 
     private static volatile boolean running;
     private static boolean started;
+    /** Programs whose path Java may not read, as of the last look, and those of them that are OBS. */
+    private static final Set<Object> hidden = new HashSet<>();
+    private static final Set<Object> hiddenObs = new HashSet<>();
 
     private ObsWatch() {}
 
@@ -46,11 +54,12 @@ public final class ObsWatch {
     }
 
     private static void loop() {
-        Method all = null, info = null, command = null;
+        Method all = null, info = null, command = null, pid = null;
         try {
             Class<?> handle = Class.forName("java.lang.ProcessHandle");
             all = handle.getMethod("allProcesses");
             info = handle.getMethod("info");
+            pid = handle.getMethod("pid");
             command = Class.forName("java.lang.ProcessHandle$Info")
                 .getMethod("command");
         } catch (Throwable t) {
@@ -65,7 +74,7 @@ public final class ObsWatch {
         while (true) {
             boolean found;
             try {
-                found = all != null ? viaProcessList(all, info, command) : viaTasklist();
+                found = all != null ? viaProcessList(all, info, command, pid, windows) : !tasklist().isEmpty();
             } catch (Throwable t) {
                 ClientM.LOG.info("OBS detection stopped: {}", t.toString());
                 running = false;
@@ -84,27 +93,41 @@ public final class ObsWatch {
     }
 
     /** Java 9 and newer, reached by name because the mod is compiled for Java 8. */
-    private static boolean viaProcessList(Method all, Method info, Method command) throws Exception {
+    private static boolean viaProcessList(Method all, Method info, Method command, Method pid, boolean windows)
+        throws Exception {
+        Set<Object> noPath = new HashSet<>();
         Iterator<?> it = ((java.util.stream.BaseStream<?, ?>) all.invoke(null)).iterator();
         while (it.hasNext()) {
-            Optional<?> path = (Optional<?>) command.invoke(info.invoke(it.next()));
-            if (path.isPresent() && isObs(
+            Object process = it.next();
+            Optional<?> path = (Optional<?>) command.invoke(info.invoke(process));
+            if (!path.isPresent()) noPath.add(pid.invoke(process));
+            else if (isObs(
                 path.get()
                     .toString()))
                 return true;
         }
-        return false;
+        if (!windows) return false;
+        boolean asked = hidden.containsAll(noPath);
+        hidden.clear();
+        hidden.addAll(noPath);
+        if (!asked) {
+            hiddenObs.clear();
+            hiddenObs.addAll(tasklist());
+        }
+        hiddenObs.retainAll(noPath);
+        return !hiddenObs.isEmpty();
     }
 
-    private static boolean viaTasklist() throws Exception {
+    /** The process ids of OBS, from Windows' tasklist: it names programs run as administrator too. */
+    private static Set<Object> tasklist() throws Exception {
         Process p = new ProcessBuilder("tasklist", "/FO", "CSV", "/NH").redirectErrorStream(true)
             .start();
-        boolean found = false;
+        Set<Object> found = new HashSet<>();
         try (BufferedReader r = new BufferedReader(new InputStreamReader(p.getInputStream()))) {
             for (String line; (line = r.readLine()) != null;) {
                 // "obs64.exe","1234",...
-                int end = line.indexOf('"', 1);
-                if (line.startsWith("\"") && end > 1 && isObs(line.substring(1, end))) found = true;
+                String[] cells = line.split("\"");
+                if (cells.length > 3 && isObs(cells[1])) found.add(Long.valueOf(cells[3]));
             }
         }
         p.waitFor();
