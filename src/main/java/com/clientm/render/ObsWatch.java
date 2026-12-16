@@ -88,8 +88,10 @@ public final class ObsWatch {
         Iterator<?> it = ((java.util.stream.BaseStream<?, ?>) all.invoke(null)).iterator();
         while (it.hasNext()) {
             Optional<?> path = (Optional<?>) command.invoke(info.invoke(it.next()));
-            if (path.isPresent() && isObs(path.get()
-                .toString())) return true;
+            if (path.isPresent() && isObs(
+                path.get()
+                    .toString()))
+                return true;
         }
         return false;
     }
