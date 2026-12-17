@@ -130,7 +130,7 @@ public class MeClipseModule extends Module {
                 + "VBR: the bitrate below on average, more in busy moments.");
         tab(
             1,
-            new IntSetting("cq", "CQ level (CQP)", 26, 0, 51),
+            new IntSetting("cq", "CQ level (CQP)", 20, 0, 51),
             "Lower is better quality and a bigger file. 16 to 28 is the useful range; high framerates need a fast disk "
                 + "below 24.");
         tab(
@@ -157,7 +157,7 @@ public class MeClipseModule extends Module {
 
         tab(
             2,
-            new NumberSetting("fps", "Framerate", 600, 1, 1000, "FPS"),
+            new NumberSetting("fps", "Framerate", 540, 1, 1000, "FPS"),
             "Any number from 1 to 1000. The game has to reach it too.");
         canvas = tab(
             2,
@@ -185,7 +185,7 @@ public class MeClipseModule extends Module {
             "Used when the output is Custom.");
         tab(
             2,
-            new ChoiceSetting("filter", "Scaling filter", 1, "Bilinear", "Area", "Sharp pixels"),
+            new ChoiceSetting("filter", "Scaling filter", 0, "Bilinear", "Area", "Sharp pixels"),
             "How the picture is resized. Area is best for making it smaller. Without resizing they look the same.");
 
         tab(
@@ -237,25 +237,25 @@ public class MeClipseModule extends Module {
         tab(4, new IntSetting("microphoneVolume", "Microphone volume (%)", 100, 0, 200), "Only in the video.");
         tab(
             4,
-            new ChoiceSetting("soundRate", "Sound quality", 3, "96 kbps", "128 kbps", "160 kbps", "192 kbps"),
+            new ChoiceSetting("soundRate", "Sound quality", 2, "96 kbps", "128 kbps", "160 kbps", "192 kbps"),
             "Sound is tiny next to the video: 192 kbps is 1.4 MB per minute.");
 
         tab(
             5,
-            new BoolSetting("replay", "Replay buffer", false),
+            new BoolSetting("replay", "Replay buffer", true),
             "Always keeps the last moments in memory, so a key saves what just happened.");
         tab(
             5,
-            new ChoiceSetting("replayLimit", "Limit by", 0, "Length", "Size"),
+            new ChoiceSetting("replayLimit", "Limit by", 1, "Length", "Size"),
             "Length: a replay covers the seconds below, however big it gets. Size: it covers as much as fits in the "
                 + "size below.");
         tab(
             5,
-            new NumberSetting("replaySeconds", "Length", 30, 5, 600, "seconds"),
+            new NumberSetting("replaySeconds", "Length", 40, 5, 600, "seconds"),
             "How far back a saved replay goes. Used when the limit is Length.");
         tab(
             5,
-            new NumberSetting("replayMb", "Size", 2048, 64, 16384, "MB"),
+            new NumberSetting("replayMb", "Size", 1024, 64, 16384, "MB"),
             "How big a saved replay can get; 1024 MB is 1 GB. Used when the limit is Size.");
         tab(
             5,
@@ -273,7 +273,7 @@ public class MeClipseModule extends Module {
             "Works while playing and in inventories. Click, then press a key; Esc for none.");
         replayKey = tab(
             6,
-            new KeySetting("replayKey", "Save replay", "MeClipse: save replay", Keyboard.KEY_F10),
+            new KeySetting("replayKey", "Save replay", "MeClipse: save replay", Keyboard.KEY_DELETE),
             "Works while playing and in inventories. Click, then press a key; Esc for none.");
     }
 
