@@ -1,0 +1,462 @@
+package com.clientm.vulkan.meclipse;
+
+import static org.lwjgl.system.MemoryStack.stackPush;
+import static org.lwjgl.vulkan.VK13.*;
+
+import java.io.File;
+import java.io.IOException;
+import java.nio.LongBuffer;
+import java.text.SimpleDateFormat;
+import java.util.ArrayDeque;
+import java.util.Date;
+import java.util.concurrent.ConcurrentLinkedQueue;
+import java.util.concurrent.LinkedBlockingQueue;
+import java.util.concurrent.TimeUnit;
+import java.util.concurrent.atomic.AtomicInteger;
+import java.util.function.Consumer;
+
+import org.apache.logging.log4j.LogManager;
+import org.apache.logging.log4j.Logger;
+import org.lwjgl.system.MemoryStack;
+import org.lwjgl.vulkan.VkCommandBuffer;
+import org.lwjgl.vulkan.VkDevice;
+import org.lwjgl.vulkan.VkPhysicalDevice;
+import org.lwjgl.vulkan.VkSemaphoreCreateInfo;
+import org.lwjgl.vulkan.VkSemaphoreTypeCreateInfo;
+
+import me.eigenraven.lwjgl3ify.api.Lwjgl3Aware;
+
+/**
+ * One running MeClipse session: the game hands over its finished pictures, a thread of its own encodes them into the
+ * {@link PacketRing}, and recordings and saved replays are written from there. The game thread never waits for any of
+ * it: when every input picture is still in use, the frame is simply not recorded.
+ */
+@Lwjgl3Aware
+public final class Recorder {
+
+    private static final Logger LOG = LogManager.getLogger("ClientM/MeClipse");
+    private static final int RECORDING = 0, REPLAY = 1;
+    /** Room for the disk to fall behind while only recording. */
+    private static final long WRITE_BUFFER = 256L << 20;
+    private static final long KEEP_FREE = 1L << 30;
+
+    public static final class Settings {
+
+        public final VideoEncoder.Config video = new VideoEncoder.Config();
+        public int canvasWidth, canvasHeight, filter;
+        public boolean replay;
+        public int replaySeconds = 30;
+        public long replayBytes = 512L << 20;
+        public File folder;
+        public boolean dot = true;
+    }
+
+    private static final class Shot {
+
+        final int input;
+        final long tag, value;
+
+        Shot(int input, long tag, long value) {
+            this.input = input;
+            this.tag = tag;
+            this.value = value;
+        }
+    }
+
+    public final Settings settings;
+    private final VkPhysicalDevice gpu;
+    private final VkDevice device;
+    private final int gameFamily, encodeFamily;
+    /** Held while using the encoder's queue, and by the game while it waits for the whole device. */
+    private final Object deviceLock;
+    private final Consumer<String> say;
+    private final Thread thread;
+
+    private VideoEncoder encoder;
+    private FrameConverter converter;
+    private RecordingDot dot;
+    private PacketRing ring;
+    private long timeline;
+
+    private final ConcurrentLinkedQueue<Integer> free = new ConcurrentLinkedQueue<>();
+    private final LinkedBlockingQueue<Shot> shots = new LinkedBlockingQueue<>();
+    /** Pictures the game has recorded commands for and the encoder has not finished. */
+    private final AtomicInteger outstanding = new AtomicInteger();
+    private volatile boolean ready, closing;
+    private volatile boolean keyWanted, startWanted;
+    private volatile FileWriter recording;
+    private volatile boolean savingReplay;
+    private long startedAt, lastTag = -1;
+    private volatile long taken, missedBusy, droppedFull;
+
+    public Recorder(VkPhysicalDevice gpu, VkDevice device, int gameFamily, int encodeFamily, Object deviceLock,
+        Settings settings, boolean record, Consumer<String> say) {
+        this.gpu = gpu;
+        this.device = device;
+        this.gameFamily = gameFamily;
+        this.encodeFamily = encodeFamily;
+        this.deviceLock = deviceLock;
+        this.settings = settings;
+        this.say = say;
+        startWanted = record;
+        thread = new Thread(this::run, "ClientM MeClipse");
+        thread.setDaemon(true);
+        thread.setPriority(Thread.NORM_PRIORITY + 2);
+        ALIVE.add(thread);
+        thread.start();
+    }
+
+    // ---------------------------------------------------------------- game thread
+
+    /** The input picture to record this frame into, or -1 when this frame is not recorded. */
+    public int due(long now) {
+        if (!ready || closing) return -1;
+        long tag = (now - startedAt) * settings.video.fps / 1_000_000_000L;
+        if (tag <= lastTag) return -1;
+        Integer input = free.poll();
+        if (input == null) {
+            lastTag = tag;
+            missedBusy++;
+            return -1;
+        }
+        outstanding.incrementAndGet();
+        if (closing) {
+            outstanding.decrementAndGet();
+            return -1;
+        }
+        lastTag = tag;
+        taken++;
+        return input;
+    }
+
+    /** The time of the frame {@link #due} just accepted. */
+    public long tag() {
+        return lastTag;
+    }
+
+    public void record(VkCommandBuffer cmd, long view, int width, int height, boolean topDown, int input) {
+        converter.record(cmd, view, width, height, topDown, input);
+    }
+
+    /** The semaphore the game's submit has to signal when it recorded a picture. */
+    public long timeline() {
+        return timeline;
+    }
+
+    /** The commands that fill the picture are on their way to the graphics card. */
+    public void submitted(int input, long tag, long value) {
+        shots.add(new Shot(input, tag, value));
+    }
+
+    /** Draws the red dot on the window only, after the picture was taken. */
+    public void drawDot(VkCommandBuffer cmd, long image, int layout, boolean bgr, int width, int height) {
+        if (ready && !closing && settings.dot && recording != null) dot.draw(cmd, image, layout, bgr, width, height);
+    }
+
+    // ---------------------------------------------------------------- controls
+
+    public boolean isRecording() {
+        return startWanted || recording != null;
+    }
+
+    public void startRecording() {
+        if (isRecording()) return;
+        startWanted = true;
+    }
+
+    public void stopRecording() {
+        startWanted = false;
+        FileWriter w = recording;
+        if (w != null) w.finish();
+    }
+
+    public void saveReplay() {
+        if (!settings.replay || !ready) {
+            say.accept("The replay buffer is not running");
+            return;
+        }
+        if (savingReplay) {
+            say.accept("Still saving the last replay");
+            return;
+        }
+        savingReplay = true;
+        long end = ring.next();
+        long from = end == 0 ? PacketRing.NONE
+            : ring.pinFrom(REPLAY, ring.tag(end - 1) - (long) settings.replaySeconds * settings.video.fps);
+        if (from == PacketRing.NONE) {
+            savingReplay = false;
+            say.accept("Nothing in the replay buffer yet");
+            return;
+        }
+        FileWriter w = new FileWriter("Replay", REPLAY, from);
+        w.end = end;
+        w.start();
+    }
+
+    /** One line for the menu. */
+    public String status() {
+        if (!ready) return "Starting";
+        FileWriter w = recording;
+        String s = w != null ? "Recording " + clock(w.length() / settings.video.fps)
+            : settings.replay ? "Replay buffer on (" + (ring.usedBytes() >> 20) + " MB)" : "Ready";
+        long missed = missedBusy + droppedFull;
+        return missed == 0 ? s : s + ", " + missed + " missed";
+    }
+
+    private static String clock(long seconds) {
+        return String.format("%d:%02d", seconds / 60, seconds % 60);
+    }
+
+    /** True once the session has ended, by itself or not. */
+    public boolean isClosed() {
+        return closing;
+    }
+
+    private static final java.util.Set<Thread> ALIVE = java.util.concurrent.ConcurrentHashMap.newKeySet();
+
+    /** Waits for sessions that are still finishing their files and freeing their memory. */
+    public static void waitForAll() {
+        for (Thread t : ALIVE) try {
+            t.join(30_000);
+        } catch (InterruptedException e) {
+            return;
+        }
+    }
+
+    /** Ends the session; files are finished first. Returns at once. */
+    public void close() {
+        stopRecording();
+        closing = true;
+    }
+
+    /** Ends the session and waits for it, before the Vulkan device goes away. */
+    public void closeAndWait() {
+        close();
+        try {
+            thread.join(30_000);
+        } catch (InterruptedException e) {
+            Thread.currentThread()
+                .interrupt();
+        }
+    }
+
+    // ---------------------------------------------------------------- encoder thread
+
+    private void run() {
+        try {
+            open();
+            loop();
+        } catch (Throwable t) {
+            LOG.error("MeClipse stopped", t);
+            say.accept("Recording stopped: " + (t.getMessage() == null ? t.toString() : t.getMessage()));
+        } finally {
+            ready = false;
+            closing = true;
+            release();
+            ALIVE.remove(thread);
+        }
+    }
+
+    private void open() {
+        VideoEncoder.Config v = settings.video;
+        encoder = new VideoEncoder(gpu, device, encodeFamily, new int[] { gameFamily }, v);
+        converter = new FrameConverter(
+            gpu,
+            device,
+            encoder,
+            settings.canvasWidth,
+            settings.canvasHeight,
+            settings.filter);
+        dot = new RecordingDot(gpu, device);
+        long bytes = settings.replay ? Math.max(settings.replayBytes, 64L << 20) : WRITE_BUFFER;
+        int pictures = settings.replay ? (settings.replaySeconds + 15) * v.fps : 16384;
+        ring = new PacketRing(bytes, pictures);
+        try (MemoryStack stack = stackPush()) {
+            VkSemaphoreTypeCreateInfo type = VkSemaphoreTypeCreateInfo.calloc(stack)
+                .sType$Default()
+                .semaphoreType(VK_SEMAPHORE_TYPE_TIMELINE);
+            LongBuffer p = stack.mallocLong(1);
+            int r = vkCreateSemaphore(
+                device,
+                VkSemaphoreCreateInfo.calloc(stack)
+                    .sType$Default()
+                    .pNext(type.address()),
+                null,
+                p);
+            if (r != VK_SUCCESS)
+                throw new IllegalStateException("Could not create a semaphore (Vulkan error " + r + ")");
+            timeline = p.get(0);
+        }
+        for (int i = 0; i < encoder.inputImages.length; i++) free.add(i);
+        startedAt = System.nanoTime();
+        ready = true;
+        LOG.info(
+            "Ready: {}x{} at {} FPS, {}{}, {}",
+            v.width,
+            v.height,
+            v.fps,
+            v.rate,
+            v.rate == VideoEncoder.Rate.CQP ? " " + v.qp : " " + v.bitrate / 1_000_000 + " Mbps",
+            v.yuv444 ? "4:4:4" : v.high ? "High" : "Baseline");
+    }
+
+    private void loop() throws InterruptedException {
+        ArrayDeque<Shot> encoding = new ArrayDeque<>();
+        Shot next = null;
+        boolean broken = false;
+        while (true) {
+            if (next == null) next = shots.poll();
+            while (next != null && encoder.ready()) {
+                if (keyWanted || startWanted && recording == null) {
+                    keyWanted = false;
+                    encoder.requestKey();
+                }
+                synchronized (deviceLock) {
+                    encoder.encode(next.input, next.tag, timeline, next.value);
+                }
+                encoding.add(next);
+                next = shots.poll();
+            }
+            if (encoding.isEmpty()) {
+                if (closing && outstanding.get() == 0) return;
+                next = shots.poll(5, TimeUnit.MILLISECONDS);
+                continue;
+            }
+            VideoEncoder.Packet p = encoder.collect(500_000L);
+            if (p == null) continue;
+            Shot done = encoding.remove();
+            // After a lost picture nothing can be decoded until the next key frame.
+            if (p.key) broken = false;
+            if (!broken) {
+                long oldest = settings.replay ? p.tag - (long) (settings.replaySeconds + 5) * settings.video.fps
+                    : p.tag;
+                if (!ring.put(p.data, p.key, p.tag, oldest)) {
+                    broken = true;
+                    keyWanted = true;
+                } else if (p.key && startWanted && recording == null) beginFile();
+            }
+            if (broken) droppedFull++;
+            free.add(done.input);
+            outstanding.decrementAndGet();
+        }
+    }
+
+    private void beginFile() {
+        long from = ring.next() - 1;
+        ring.pin(RECORDING, from);
+        FileWriter w = new FileWriter("MeClipse", RECORDING, from);
+        recording = w;
+        startWanted = false;
+        w.start();
+    }
+
+    private void release() {
+        // The files are written from the ring, so they have to be finished first.
+        FileWriter w = recording;
+        if (w != null) w.finish();
+        long giveUp = System.currentTimeMillis() + 60_000;
+        try {
+            while ((recording != null || savingReplay) && System.currentTimeMillis() < giveUp) Thread.sleep(20);
+        } catch (InterruptedException ignored) {}
+        boolean idle = recording == null && !savingReplay;
+        // Pictures the game still records into (only after an error) must reach the graphics card before freeing.
+        long wait = System.currentTimeMillis() + 2000;
+        while (outstanding.get() > shots.size() && System.currentTimeMillis() < wait) {
+            try {
+                Thread.sleep(5);
+            } catch (InterruptedException e) {
+                break;
+            }
+        }
+        synchronized (deviceLock) {
+            if (outstanding.get() > 0) vkDeviceWaitIdle(device);
+            if (converter != null) converter.destroy();
+            if (dot != null) dot.destroy();
+            if (encoder != null) encoder.destroy();
+            if (timeline != 0) vkDestroySemaphore(device, timeline, null);
+        }
+        if (ring != null && idle) ring.free();
+        LOG.info(
+            "Closed: {} frames taken, {} missed (encoder busy), {} lost (buffer full)",
+            taken,
+            missedBusy,
+            droppedFull);
+    }
+
+    // ---------------------------------------------------------------- files
+
+    private final class FileWriter extends Thread {
+
+        private final String prefix;
+        private final int pin;
+        private final long from;
+        private volatile long end = PacketRing.NONE;
+        private volatile Mp4Writer out;
+
+        FileWriter(String prefix, int pin, long from) {
+            super("ClientM MeClipse file");
+            this.prefix = prefix;
+            this.pin = pin;
+            this.from = from;
+        }
+
+        void finish() {
+            if (end == PacketRing.NONE) end = ring.next();
+        }
+
+        long length() {
+            Mp4Writer w = out;
+            return w == null ? 0 : w.length();
+        }
+
+        @Override
+        public void run() {
+            String problem = null;
+            File file = null;
+            try {
+                file = name();
+                try (Mp4Writer w = new Mp4Writer(file, settings.video, encoder.header)) {
+                    out = w;
+                    write(w);
+                }
+            } catch (Throwable t) {
+                LOG.error("Writing a video failed", t);
+                problem = t.getMessage() == null ? t.toString() : t.getMessage();
+            } finally {
+                ring.pin(pin, PacketRing.NONE);
+                if (pin == RECORDING) recording = null;
+                else savingReplay = false;
+            }
+            Mp4Writer w = out;
+            if (problem != null) say.accept("Could not write the video: " + problem);
+            else if (w.count() > 0) {
+                LOG.info("Saved {}: {} frames over {}, {} MB", file, w.count(), w.length(), w.bytes() >> 20);
+                say.accept(
+                    "Saved " + file
+                        .getName() + " (" + clock(w.length() / settings.video.fps) + ", " + (w.bytes() >> 20) + " MB)");
+            }
+        }
+
+        private void write(Mp4Writer w) throws IOException, InterruptedException {
+            for (long n = from; n < end; n++) {
+                while (!ring.await(n, 200)) if (n >= end) return;
+                if (n >= end) return;
+                w.add(ring.data(n), ring.tag(n), ring.key(n));
+                ring.pin(pin, n + 1);
+                if (n % 512 == 0 && settings.folder.getUsableSpace() < KEEP_FREE) {
+                    say.accept("The disk is nearly full: the recording was ended");
+                    return;
+                }
+            }
+        }
+
+        private File name() throws IOException {
+            File folder = settings.folder;
+            if (!folder.isDirectory() && !folder.mkdirs()) throw new IOException("Cannot create the folder " + folder);
+            String base = prefix + " " + new SimpleDateFormat("yyyy-MM-dd HH-mm-ss").format(new Date());
+            File f = new File(folder, base + ".mp4");
+            for (int i = 2; f.exists(); i++) f = new File(folder, base + " (" + i + ").mp4");
+            return f;
+        }
+    }
+}

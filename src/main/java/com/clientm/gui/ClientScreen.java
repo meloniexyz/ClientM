@@ -18,11 +18,14 @@ import com.clientm.module.Category;
 import com.clientm.module.HudModule;
 import com.clientm.module.Module;
 import com.clientm.module.impl.KangetsuLyricsModule;
+import com.clientm.module.impl.MeClipseModule;
 import com.clientm.setting.ActionSetting;
 import com.clientm.setting.BoolSetting;
 import com.clientm.setting.ChoiceSetting;
+import com.clientm.setting.InfoSetting;
 import com.clientm.setting.IntSetting;
 import com.clientm.setting.KeySetting;
+import com.clientm.setting.NumberSetting;
 import com.clientm.setting.Setting;
 
 /**
@@ -74,6 +77,8 @@ public class ClientScreen extends GuiScreen {
     private static View view = View.GRID;
     private static String selectedId = "fps";
     private static boolean panelOpen = true;
+    /** The MeClipse tab that is open while MeClipse is the selected mod. */
+    private static int recorderTab;
 
     private Module selected;
     private long openedAt;
@@ -132,6 +137,7 @@ public class ClientScreen extends GuiScreen {
     public void onGuiClosed() {
         Keyboard.enableRepeatEvents(false);
         ClientM.modules.editing = false;
+        if (NumberSetting.typing != null) MeClipseModule.finishTyping();
         ClientM.modules.save();
     }
 
@@ -146,6 +152,8 @@ public class ClientScreen extends GuiScreen {
         String q = search.trim()
             .toLowerCase(Locale.ROOT);
         for (Module m : ClientM.modules.all()) {
+            // MeClipse has its own place in the rail
+            if (m.category == null) continue;
             if (category != null && m.category != category && q.isEmpty()) continue;
             if (!q.isEmpty() && !m.name.toLowerCase(Locale.ROOT)
                 .contains(q)) continue;
@@ -156,7 +164,7 @@ public class ClientScreen extends GuiScreen {
 
     private static int count(Category c) {
         int n = 0;
-        for (Module m : ClientM.modules.all()) if (c == null || m.category == c) n++;
+        for (Module m : ClientM.modules.all()) if (m.category != null && (c == null || m.category == c)) n++;
         return n;
     }
 
@@ -266,10 +274,20 @@ public class ClientScreen extends GuiScreen {
         return selected instanceof HudModule ? 1 : 0;
     }
 
+    /** The open mod's settings; MeClipse's are split over its tabs. */
+    private List<Setting> settings() {
+        return selected instanceof MeClipseModule ? ((MeClipseModule) selected).tab(recorderTab) : selected.settings;
+    }
+
+    /** MeClipse's own page or one of its tabs is open. */
+    private boolean recorderOpen() {
+        return view == View.OPTIONS && selected instanceof MeClipseModule;
+    }
+
     private int rowCount() {
         if (selected instanceof KangetsuLyricsModule) return KangetsuLyricsModule.layout()
             .size();
-        return extraRows() + selected.settings.size();
+        return extraRows() + settings().size();
     }
 
     private int gridContent() {
@@ -378,6 +396,17 @@ public class ClientScreen extends GuiScreen {
         return sy + 34 + i * CAT_ROW;
     }
 
+    /** MeClipse and, below it, its tabs: under the categories, closer together when the panel is low. */
+    private int recorderY(int i) {
+        int top = catY(Category.values().length + 1) + 1;
+        return i == 0 ? top : top + CAT_ROW - 1 + (i - 1) * recorderRow();
+    }
+
+    private int recorderRow() {
+        int room = linkY(0) - 3 - recorderY(0) - CAT_ROW + 1;
+        return Math.max(9, Math.min(13, room / (MeClipseModule.TABS.length - 1)));
+    }
+
     private int linkY(int i) {
         return sy + sh - 30 + i * 13;
     }
@@ -394,7 +423,7 @@ public class ClientScreen extends GuiScreen {
         for (int i = 0; i < cats.length; i++) {
             int y = catY(i);
             Category c = cats[i];
-            boolean on = view != View.PRESETS && search.isEmpty() && c == category;
+            boolean on = view != View.PRESETS && !recorderOpen() && search.isEmpty() && c == category;
             if (on) {
                 // The chosen category: the raised accent block, glowing
                 Glow.draw(x + w / 2f, y + (CAT_ROW - 2) / 2f, w / 2f + 14, CAT_ROW, Theme.ACCENT, 0.35f);
@@ -403,6 +432,21 @@ public class ClientScreen extends GuiScreen {
             (on ? bold : f).draw(c == null ? "All mods" : c.label, x + 7, y + 3, on ? 0xFFFFFF : TEXT_2);
             String n = Integer.toString(count(c));
             text(n, x + w - 5 - f.width(n), y + 3, on ? 0xFFFFFF : TEXT_3);
+        }
+
+        if (MeClipseModule.get() != null) for (int i = 0; i < MeClipseModule.TABS.length; i++) {
+            int y = recorderY(i);
+            int h = i == 0 ? CAT_ROW - 2 : recorderRow() - 1;
+            boolean on = recorderOpen() && recorderTab == i;
+            if (on) {
+                Glow.draw(x + w / 2f, y + h / 2f, w / 2f + 14, h + 2, Theme.ACCENT, 0.35f);
+                MenuTheme.button(x, y, w, h, 2);
+            } else if (in(mouseX, mouseY, x, y, w, h)) round(x, y, w, h, 2, HOVER);
+            int color = on ? 0xFFFFFF : i == 0 ? TEXT_2 : TEXT_3;
+            (on ? bold : f).draw(MeClipseModule.TABS[i], x + (i == 0 ? 7 : 15), y + (h - 7) / 2, color);
+            // Switched on: a small light next to the name
+            if (i == 0 && MeClipseModule.get().enabled)
+                round(x + w - 9, y + (h - 4) / 2, 4, 4, 1, on ? 0xFFFFFFFF : ACCENT);
         }
 
         String[] links = { "Edit HUD layout", "Video presets" };
@@ -487,10 +531,13 @@ public class ClientScreen extends GuiScreen {
         boolean backHover = in(mouseX, mouseY, mx, sy + 9, 14, 16);
         outlined(mx, sy + 9, 14, 16, 3, backHover ? PURPLE : TILE_EDGE, Theme.opaque(Theme.FIELD));
         text("<", mx + 5, sy + 13, backHover ? TEXT : TEXT_2);
-        big.draw(selected.name, mx + 22, sy + 12, TEXT);
+        boolean recorder = selected instanceof MeClipseModule;
+        String title = recorder && recorderTab > 0 ? "MeClipse: " + MeClipseModule.TABS[recorderTab] : selected.name;
+        big.draw(title, mx + 22, sy + 12, TEXT);
         if (selected.toggleable()) toggle(right - 20, sy + 13, selected.enabled);
         String d = selected.description();
-        if (d != null) text(f.trim(d, mw - 24), mx + 22, sy + 30, TEXT_3);
+        if (recorder) drawTip(mouseX, mouseY, d);
+        else if (d != null) text(f.trim(d, mw - 24), mx + 22, sy + 30, TEXT_3);
         Gui.drawRect(mx, bodyY - 5, right, bodyY - 4, SPLIT);
 
         int extra = extraRows();
@@ -518,7 +565,7 @@ public class ClientScreen extends GuiScreen {
                 toggle(right - 24, y + 4, ((HudModule) selected).background);
                 continue;
             }
-            Setting s = selected.settings.get(i - extra);
+            Setting s = settings().get(i - extra);
             if (s instanceof BoolSetting) {
                 text(f.trim(s.name, lw - 40), mx + 6, y + 5, TEXT);
                 toggle(right - 24, y + 4, ((BoolSetting) s).value);
@@ -531,6 +578,17 @@ public class ClientScreen extends GuiScreen {
                 text("<", x + 5, y + 4, TEXT_2);
                 text(">", x + SLIDER_W - 5 - f.width(">"), y + 4, TEXT_2);
                 centred(c.label(), x, y + 2, SLIDER_W, 12, TEXT);
+            } else if (s instanceof InfoSetting) {
+                text(s.name, mx + 6, y + 5, TEXT);
+                String v = f.trim(((InfoSetting) s).text.get(), lw - 24 - f.width(s.name));
+                text(v, right - 6 - f.width(v), y + 5, TEXT_2);
+            } else if (s instanceof NumberSetting) {
+                // A field to type the number into
+                int x = right - 6 - SLIDER_W;
+                boolean typing = NumberSetting.typing == s;
+                text(f.trim(s.name, lw - SLIDER_W - 20), mx + 6, y + 5, TEXT);
+                outlined(x, y + 1, SLIDER_W, 14, 2, typing || hover ? ACCENT : TILE_EDGE, Theme.opaque(Theme.FIELD));
+                centred(((NumberSetting) s).label(), x, y + 2, SLIDER_W, 12, TEXT);
             } else if (s instanceof IntSetting) {
                 IntSetting n = (IntSetting) s;
                 text(f.trim(n.name, lw - SLIDER_W - 40), mx + 6, y + 5, TEXT);
@@ -561,6 +619,31 @@ public class ClientScreen extends GuiScreen {
             }
         }
         scrollbar(sx + sw - 5, bodyY, bodyH, rows * ROW, listScroll);
+    }
+
+    /** What the MeClipse setting under the mouse does, in up to two lines under the title; else the status. */
+    private void drawTip(int mouseX, int mouseY, String status) {
+        String tip = status;
+        int i = (mouseY - bodyY + listScroll) / ROW;
+        if (in(mouseX, mouseY, mx, bodyY, mw, bodyH) && i < settings().size())
+            tip = ((MeClipseModule) selected).tip(settings().get(i));
+        int w = mw - 2, y = sy + 28;
+        if (f.width(tip) <= w) {
+            text(tip, mx + 1, y + 3, TEXT_3);
+            return;
+        }
+        int cut = tip.length();
+        while (cut > 0 && f.width(tip.substring(0, cut)) > w) cut = tip.lastIndexOf(' ', cut - 1);
+        if (cut <= 0) cut = tip.length();
+        text(tip.substring(0, cut), mx + 1, y, TEXT_3);
+        text(
+            f.trim(
+                tip.substring(cut)
+                    .trim(),
+                w),
+            mx + 1,
+            y + 8,
+            TEXT_3);
     }
 
     private int presetY(int i) {
@@ -731,6 +814,7 @@ public class ClientScreen extends GuiScreen {
             binding = null;
             return;
         }
+        if (NumberSetting.typing != null) MeClipseModule.finishTyping();
         if (!panelOpen) {
             if (button == 0 && in(mouseX, mouseY, reopenX(), 6, 60, 16)) {
                 panelOpen = true;
@@ -771,6 +855,14 @@ public class ClientScreen extends GuiScreen {
                     showMods(cats[i]);
                     return;
                 }
+            }
+            if (MeClipseModule.get() != null) for (int i = 0; i < MeClipseModule.TABS.length; i++) {
+                int h = (i == 0 ? CAT_ROW : recorderRow()) - 1;
+                if (!in(mouseX, mouseY, sx + 6, recorderY(i), RAIL_W - 12, h)) continue;
+                recorderTab = i;
+                search = "";
+                select(MeClipseModule.get());
+                return;
             }
             if (in(mouseX, mouseY, sx + 6, linkY(0) - 2, RAIL_W - 12, 12)) {
                 panelOpen = false; // edit the HUD
@@ -827,7 +919,7 @@ public class ClientScreen extends GuiScreen {
             h.background = !h.background;
             return;
         }
-        Setting s = selected.settings.get(i - extra);
+        Setting s = settings().get(i - extra);
         if (s instanceof BoolSetting) {
             // The whole row is the click target, not only the switch.
             ((BoolSetting) s).value = !((BoolSetting) s).value;
@@ -836,6 +928,8 @@ public class ClientScreen extends GuiScreen {
             // Left half of the selector goes back, anywhere else on the row goes forward.
             ((ChoiceSetting) s).step(mouseX >= right - 6 - SLIDER_W && mouseX < right - 6 - SLIDER_W / 2 ? -1 : 1);
             selected.onSettingsChanged();
+        } else if (s instanceof NumberSetting) {
+            ((NumberSetting) s).startTyping();
         } else if (s instanceof IntSetting && mouseX >= right - 10 - SLIDER_W) {
             sliding = (IntSetting) s;
             slide(sliding, mouseX);
@@ -855,6 +949,7 @@ public class ClientScreen extends GuiScreen {
             binding = null;
             return;
         }
+        if (MeClipseModule.typingKey(c, key)) return;
         if (searchFocus && view == View.GRID) {
             if (key == Keyboard.KEY_ESCAPE || key == Keyboard.KEY_RETURN) {
                 searchFocus = false;

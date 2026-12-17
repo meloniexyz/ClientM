@@ -1,0 +1,175 @@
+package com.clientm.vulkan;
+
+import java.io.File;
+import java.util.HashMap;
+import java.util.Map;
+import java.util.concurrent.ConcurrentLinkedQueue;
+
+import com.clientm.vulkan.meclipse.Recorder;
+import com.clientm.vulkan.meclipse.VideoEncoder;
+
+import me.eigenraven.lwjgl3ify.api.Lwjgl3Aware;
+
+/**
+ * MeClipse, ClientM's own recorder, as the main mod sees it (com.clientm.meclipse.MeClipseModule, which calls these by
+ * name because it is compiled without Vulkan). All of it is called on the game thread.
+ *
+ * While MeClipse is switched off, or on with neither a recording nor the replay buffer running, there is no session:
+ * no thread, no memory, and one null check per frame.
+ */
+@Lwjgl3Aware
+public final class MeClipse {
+
+    /** The running session, or null. Read once per frame by VulkanDevice.endFrame. */
+    static volatile Recorder session;
+
+    /** What the menus say, and the same plus the window's size where the video depends on it. */
+    private static Map<String, Object> settled = new HashMap<>(), wanted = settled;
+    private static Map<String, Object> running;
+    private static final ConcurrentLinkedQueue<String> messages = new ConcurrentLinkedQueue<>();
+
+    private MeClipse() {}
+
+    /** Why recording is not possible here, or null when it is. */
+    public static String problem() {
+        VulkanDevice d = VulkanGate.device();
+        if (!VulkanGate.isEngaged() || d == null) return "MeClipse needs ClientM's Vulkan renderer";
+        if (d.encodeFamily() < 0) return "This graphics card or its driver cannot record from Vulkan";
+        return null;
+    }
+
+    /** The settings as they are now. Takes effect at once, or after the running recording. */
+    public static void configure(Map<String, Object> settings) {
+        settled = new HashMap<>(settings);
+        wanted = settled;
+    }
+
+    /** Called every tick: starts, restarts or ends the session as the settings ask. */
+    public static void tick() {
+        Recorder s = session;
+        boolean on = flag("enabled") && problem() == null;
+        if (on && (number("canvasWidth") == 0 || number("canvasHeight") == 0)) {
+            int[] window = VulkanGate.device()
+                .windowPixels();
+            // A minimized window has no size: keep the last one.
+            if (window[0] >= 160 && window[1] >= 64) {
+                wanted = new HashMap<>(settled);
+                wanted.put("window", window[0] + "x" + window[1]);
+            }
+        }
+        if (s != null && s.isClosed()) {
+            // It ended by itself (an error): stay off until the settings change or a key is pressed.
+            session = null;
+            return;
+        }
+        if (s != null && !on) {
+            stop();
+        } else if (s != null && !s.isRecording() && (!flag("replay") || !wanted.equals(running))) {
+            stop();
+        } else if (s == null && on && flag("replay") && !wanted.equals(running)) {
+            start(false);
+        }
+    }
+
+    private static void start(boolean record) {
+        VulkanDevice d = VulkanGate.device();
+        int[] window = d.windowPixels();
+        Recorder.Settings s = new Recorder.Settings();
+        s.canvasWidth = number("canvasWidth");
+        s.canvasHeight = number("canvasHeight");
+        int cw = s.canvasWidth > 0 ? s.canvasWidth : window[0], ch = s.canvasHeight > 0 ? s.canvasHeight : window[1];
+        int w = number("outputWidth"), h = number("outputHeight");
+        // Video needs even sizes.
+        s.video.width = Math.max(160, w > 0 ? w : cw) & ~1;
+        s.video.height = Math.max(64, h > 0 ? h : ch) & ~1;
+        s.video.fps = Math.max(1, number("fps"));
+        s.video.rate = VideoEncoder.Rate.values()[number("rate")];
+        s.video.qp = number("cq");
+        s.video.bitrate = number("bitrate") * 1_000_000L;
+        s.video.high = number("profile") == 1;
+        s.video.qualityLevel = number("preset");
+        s.video.keyframeEvery = Math.max(1, number("keyframes")) * s.video.fps;
+        s.video.yuv444 = number("format") == 1;
+        s.video.bt601 = number("space") == 1;
+        s.video.fullRange = number("range") == 1;
+        s.filter = number("filter");
+        s.replay = flag("replay");
+        s.replaySeconds = number("replaySeconds");
+        s.replayBytes = (long) number("replayMb") << 20;
+        s.dot = flag("dot");
+        s.folder = new File((String) wanted.get("folder"));
+        running = wanted;
+        session = new Recorder(
+            d.physicalDevice(),
+            d.vk(),
+            d.queueFamily(),
+            d.encodeFamily(),
+            VulkanDevice.DEVICE_LOCK,
+            s,
+            record,
+            messages::add);
+    }
+
+    private static void stop() {
+        Recorder s = session;
+        session = null;
+        running = null;
+        if (s != null) s.close();
+    }
+
+    /** Before the Vulkan device goes away. */
+    static void shutdown() {
+        Recorder s = session;
+        session = null;
+        if (s != null) s.closeAndWait();
+        Recorder.waitForAll();
+    }
+
+    public static void toggleRecording() {
+        if (!usable()) return;
+        Recorder s = session;
+        if (s != null && s.isRecording()) {
+            s.stopRecording();
+        } else {
+            if (s == null) start(true);
+            else s.startRecording();
+            if (!flag("dot")) messages.add("Recording started");
+        }
+    }
+
+    public static void saveReplay() {
+        if (!usable()) return;
+        Recorder s = session;
+        if (s == null || !flag("replay")) messages.add("The replay buffer is off (MeClipse > Replay Buffer)");
+        else s.saveReplay();
+    }
+
+    private static boolean usable() {
+        String problem = flag("enabled") ? problem() : "MeClipse is switched off";
+        if (problem != null) messages.add(problem);
+        return problem == null;
+    }
+
+    /** One line for the menus. */
+    public static String status() {
+        if (!flag("enabled")) return "Off";
+        String problem = problem();
+        if (problem != null) return problem;
+        Recorder s = session;
+        return s == null ? "Ready" : s.status();
+    }
+
+    /** The next thing to tell the player, or null. */
+    public static String message() {
+        return messages.poll();
+    }
+
+    private static boolean flag(String name) {
+        return Boolean.TRUE.equals(wanted.get(name));
+    }
+
+    private static int number(String name) {
+        Object v = wanted.get(name);
+        return v instanceof Integer ? (Integer) v : 0;
+    }
+}

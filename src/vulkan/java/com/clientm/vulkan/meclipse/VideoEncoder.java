@@ -15,8 +15,65 @@ import java.util.ArrayDeque;
 import org.lwjgl.PointerBuffer;
 import org.lwjgl.system.MemoryStack;
 import org.lwjgl.system.MemoryUtil;
-import org.lwjgl.vulkan.*;
-import org.lwjgl.vulkan.video.*;
+import org.lwjgl.vulkan.VkBindVideoSessionMemoryInfoKHR;
+import org.lwjgl.vulkan.VkBufferCreateInfo;
+import org.lwjgl.vulkan.VkCommandBuffer;
+import org.lwjgl.vulkan.VkCommandBufferAllocateInfo;
+import org.lwjgl.vulkan.VkCommandBufferBeginInfo;
+import org.lwjgl.vulkan.VkCommandPoolCreateInfo;
+import org.lwjgl.vulkan.VkDependencyInfo;
+import org.lwjgl.vulkan.VkDevice;
+import org.lwjgl.vulkan.VkExtensionProperties;
+import org.lwjgl.vulkan.VkFenceCreateInfo;
+import org.lwjgl.vulkan.VkImageCreateInfo;
+import org.lwjgl.vulkan.VkImageMemoryBarrier2;
+import org.lwjgl.vulkan.VkImageViewCreateInfo;
+import org.lwjgl.vulkan.VkMemoryAllocateInfo;
+import org.lwjgl.vulkan.VkMemoryRequirements;
+import org.lwjgl.vulkan.VkPhysicalDevice;
+import org.lwjgl.vulkan.VkPhysicalDeviceMemoryProperties;
+import org.lwjgl.vulkan.VkQueryPoolCreateInfo;
+import org.lwjgl.vulkan.VkQueryPoolVideoEncodeFeedbackCreateInfoKHR;
+import org.lwjgl.vulkan.VkQueue;
+import org.lwjgl.vulkan.VkQueueFamilyProperties2;
+import org.lwjgl.vulkan.VkQueueFamilyVideoPropertiesKHR;
+import org.lwjgl.vulkan.VkSubmitInfo;
+import org.lwjgl.vulkan.VkTimelineSemaphoreSubmitInfo;
+import org.lwjgl.vulkan.VkVideoBeginCodingInfoKHR;
+import org.lwjgl.vulkan.VkVideoCapabilitiesKHR;
+import org.lwjgl.vulkan.VkVideoCodingControlInfoKHR;
+import org.lwjgl.vulkan.VkVideoEncodeCapabilitiesKHR;
+import org.lwjgl.vulkan.VkVideoEncodeH264CapabilitiesKHR;
+import org.lwjgl.vulkan.VkVideoEncodeH264DpbSlotInfoKHR;
+import org.lwjgl.vulkan.VkVideoEncodeH264NaluSliceInfoKHR;
+import org.lwjgl.vulkan.VkVideoEncodeH264PictureInfoKHR;
+import org.lwjgl.vulkan.VkVideoEncodeH264ProfileInfoKHR;
+import org.lwjgl.vulkan.VkVideoEncodeH264RateControlInfoKHR;
+import org.lwjgl.vulkan.VkVideoEncodeH264RateControlLayerInfoKHR;
+import org.lwjgl.vulkan.VkVideoEncodeH264SessionParametersAddInfoKHR;
+import org.lwjgl.vulkan.VkVideoEncodeH264SessionParametersCreateInfoKHR;
+import org.lwjgl.vulkan.VkVideoEncodeH264SessionParametersGetInfoKHR;
+import org.lwjgl.vulkan.VkVideoEncodeInfoKHR;
+import org.lwjgl.vulkan.VkVideoEncodeQualityLevelInfoKHR;
+import org.lwjgl.vulkan.VkVideoEncodeRateControlInfoKHR;
+import org.lwjgl.vulkan.VkVideoEncodeRateControlLayerInfoKHR;
+import org.lwjgl.vulkan.VkVideoEncodeSessionParametersGetInfoKHR;
+import org.lwjgl.vulkan.VkVideoEncodeUsageInfoKHR;
+import org.lwjgl.vulkan.VkVideoEndCodingInfoKHR;
+import org.lwjgl.vulkan.VkVideoPictureResourceInfoKHR;
+import org.lwjgl.vulkan.VkVideoProfileInfoKHR;
+import org.lwjgl.vulkan.VkVideoProfileListInfoKHR;
+import org.lwjgl.vulkan.VkVideoReferenceSlotInfoKHR;
+import org.lwjgl.vulkan.VkVideoSessionCreateInfoKHR;
+import org.lwjgl.vulkan.VkVideoSessionMemoryRequirementsKHR;
+import org.lwjgl.vulkan.VkVideoSessionParametersCreateInfoKHR;
+import org.lwjgl.vulkan.video.StdVideoEncodeH264PictureInfo;
+import org.lwjgl.vulkan.video.StdVideoEncodeH264ReferenceInfo;
+import org.lwjgl.vulkan.video.StdVideoEncodeH264ReferenceListsInfo;
+import org.lwjgl.vulkan.video.StdVideoEncodeH264SliceHeader;
+import org.lwjgl.vulkan.video.StdVideoH264PictureParameterSet;
+import org.lwjgl.vulkan.video.StdVideoH264SequenceParameterSet;
+import org.lwjgl.vulkan.video.StdVideoH264SequenceParameterSetVui;
 
 import me.eigenraven.lwjgl3ify.api.Lwjgl3Aware;
 
@@ -605,8 +662,7 @@ public final class VideoEncoder {
                         .sType$Default()
                         .pNext(quality.address())
                         .flags(
-                            VK_VIDEO_CODING_CONTROL_RESET_BIT_KHR
-                                | VK_VIDEO_CODING_CONTROL_ENCODE_QUALITY_LEVEL_BIT_KHR
+                            VK_VIDEO_CODING_CONTROL_RESET_BIT_KHR | VK_VIDEO_CODING_CONTROL_ENCODE_QUALITY_LEVEL_BIT_KHR
                                 | VK_VIDEO_CODING_CONTROL_ENCODE_RATE_CONTROL_BIT_KHR));
                 started = true;
             }

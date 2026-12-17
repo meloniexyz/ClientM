@@ -1,0 +1,393 @@
+package com.clientm.vulkan.meclipse;
+
+import static org.lwjgl.system.MemoryStack.stackPush;
+import static org.lwjgl.vulkan.KHRPushDescriptor.*;
+import static org.lwjgl.vulkan.VK13.*;
+
+import java.nio.ByteBuffer;
+import java.nio.LongBuffer;
+
+import org.lwjgl.system.MemoryStack;
+import org.lwjgl.util.shaderc.Shaderc;
+import org.lwjgl.vulkan.VkBufferCreateInfo;
+import org.lwjgl.vulkan.VkBufferImageCopy;
+import org.lwjgl.vulkan.VkCommandBuffer;
+import org.lwjgl.vulkan.VkComputePipelineCreateInfo;
+import org.lwjgl.vulkan.VkDescriptorBufferInfo;
+import org.lwjgl.vulkan.VkDescriptorImageInfo;
+import org.lwjgl.vulkan.VkDescriptorSetLayoutBinding;
+import org.lwjgl.vulkan.VkDescriptorSetLayoutCreateInfo;
+import org.lwjgl.vulkan.VkDevice;
+import org.lwjgl.vulkan.VkImageMemoryBarrier;
+import org.lwjgl.vulkan.VkMemoryAllocateInfo;
+import org.lwjgl.vulkan.VkMemoryBarrier;
+import org.lwjgl.vulkan.VkMemoryRequirements;
+import org.lwjgl.vulkan.VkPhysicalDevice;
+import org.lwjgl.vulkan.VkPhysicalDeviceMemoryProperties;
+import org.lwjgl.vulkan.VkPipelineLayoutCreateInfo;
+import org.lwjgl.vulkan.VkPushConstantRange;
+import org.lwjgl.vulkan.VkSamplerCreateInfo;
+import org.lwjgl.vulkan.VkShaderModuleCreateInfo;
+import org.lwjgl.vulkan.VkWriteDescriptorSet;
+
+import me.eigenraven.lwjgl3ify.api.Lwjgl3Aware;
+
+/**
+ * Turns the game's finished picture into the encoder's input: scaled to the output size and converted to YUV by a
+ * compute shader, straight from the image the game drew. The encoder's pictures cannot be written by shaders, so the
+ * shader fills a buffer that is then copied into them. Everything is recorded into the game's own command buffer.
+ */
+@Lwjgl3Aware
+final class FrameConverter {
+
+    private static final String SHADER = "#version 450\n" + "layout(local_size_x = 8, local_size_y = 8) in;\n"
+        + "layout(binding = 0) uniform sampler2D src;\n"
+        + "layout(std430, binding = 1) writeonly buffer Out { uint o[]; };\n"
+        + "layout(push_constant) uniform P {\n"
+        // Where the game's picture lies in the output, in output pixels (x, y, w, h).
+        + "  vec4 rect; ivec2 coded; ivec2 size; int flip; int yuv444; int full; int bt601; int taps; int nearest; };\n"
+        + "vec3 rgb(ivec2 p) {\n"
+        + "  vec2 at = (vec2(min(p, size - 1)) - rect.xy) / rect.zw;\n"
+        + "  vec2 px = 1.0 / rect.zw;\n"
+        + "  vec2 mid = at + 0.5 * px;\n"
+        + "  if (any(lessThan(mid, vec2(0))) || any(greaterThan(mid, vec2(1)))) return vec3(0);\n"
+        + "  ivec2 ts = textureSize(src, 0);\n"
+        + "  if (nearest != 0) {\n"
+        + "    if (flip != 0) mid.y = 1.0 - mid.y;\n"
+        + "    return texelFetch(src, clamp(ivec2(mid * ts), ivec2(0), ts - 1), 0).rgb;\n"
+        + "  }\n"
+        + "  vec3 c = vec3(0);\n"
+        + "  for (int y = 0; y < taps; y++) for (int x = 0; x < taps; x++) {\n"
+        + "    vec2 t = at + px * (vec2(x, y) + 0.5) / taps;\n"
+        + "    if (flip != 0) t.y = 1.0 - t.y;\n"
+        + "    c += textureLod(src, t, 0).rgb;\n"
+        + "  }\n"
+        + "  return c / float(taps * taps);\n"
+        + "}\n"
+        + "float luma(vec3 c) { return dot(c, bt601 != 0 ? vec3(0.299, 0.587, 0.114) : vec3(0.2126, 0.7152, 0.0722)); }\n"
+        + "uint y8(vec3 c) { float y = luma(c); return uint((full != 0 ? y * 255.0 : 16.0 + y * 219.0) + 0.5); }\n"
+        + "uint uv8(vec3 c) {\n"
+        + "  float y = luma(c);\n"
+        + "  vec2 uv = (c.br - y) / (bt601 != 0 ? vec2(1.772, 1.402) : vec2(1.8556, 1.5748));\n"
+        + "  uvec2 i = uvec2(clamp(uv * (full != 0 ? 255.0 : 224.0) + 128.0, 0.0, 255.0) + 0.5);\n"
+        + "  return min(i.x, 255u) | min(i.y, 255u) << 8;\n"
+        + "}\n"
+        + "void main() {\n"
+        // One invocation makes a block of 4x2 pixels.
+        + "  ivec2 b = ivec2(gl_GlobalInvocationID.xy) * ivec2(4, 2);\n"
+        + "  if (b.x >= coded.x || b.y >= coded.y) return;\n"
+        + "  vec3 c[8];\n"
+        + "  for (int i = 0; i < 8; i++) c[i] = rgb(b + ivec2(i & 3, i >> 2));\n"
+        + "  int chroma = coded.x * coded.y / 4;\n"
+        + "  for (int r = 0; r < 2; r++) {\n"
+        + "    int k = r * 4;\n"
+        + "    o[((b.y + r) * coded.x + b.x) / 4] = y8(c[k]) | y8(c[k + 1]) << 8 | y8(c[k + 2]) << 16 | y8(c[k + 3]) << 24;\n"
+        + "    if (yuv444 != 0) {\n"
+        + "      int at = chroma + ((b.y + r) * coded.x + b.x) / 2;\n"
+        + "      o[at] = uv8(c[k]) | uv8(c[k + 1]) << 16;\n"
+        + "      o[at + 1] = uv8(c[k + 2]) | uv8(c[k + 3]) << 16;\n"
+        + "    }\n"
+        + "  }\n"
+        + "  if (yuv444 == 0) o[chroma + (b.y / 2 * coded.x + b.x) / 4] =\n"
+        + "    uv8((c[0] + c[1] + c[4] + c[5]) * 0.25) | uv8((c[2] + c[3] + c[6] + c[7]) * 0.25) << 16;\n"
+        + "}\n";
+    private static final int PUSH = 56;
+
+    private final VkDevice device;
+    private final VideoEncoder encoder;
+    private final int canvasWidth, canvasHeight;
+    /** 0: smooth, 1: area (best when shrinking), 2: sharp pixels. */
+    private final int filter;
+    private long setLayout, layout, pipeline, sampler, buffer, memory;
+    private final long bufferSize;
+
+    /** @param canvasWidth the shape the game's picture is fitted into; 0 for the picture's own */
+    FrameConverter(VkPhysicalDevice gpu, VkDevice device, VideoEncoder encoder, int canvasWidth, int canvasHeight,
+        int filter) {
+        this.device = device;
+        this.encoder = encoder;
+        this.canvasWidth = canvasWidth;
+        this.canvasHeight = canvasHeight;
+        this.filter = filter;
+        long pixels = (long) encoder.codedWidth * encoder.codedHeight;
+        bufferSize = encoder.config.yuv444 ? pixels * 3 : pixels * 3 / 2;
+        boolean done = false;
+        try {
+            create(gpu);
+            done = true;
+        } finally {
+            if (!done) destroy();
+        }
+    }
+
+    private void create(VkPhysicalDevice gpu) {
+        try (MemoryStack stack = stackPush()) {
+            LongBuffer p = stack.mallocLong(1);
+            VkDescriptorSetLayoutBinding.Buffer bindings = VkDescriptorSetLayoutBinding.calloc(2, stack);
+            bindings.get(0)
+                .descriptorType(VK_DESCRIPTOR_TYPE_COMBINED_IMAGE_SAMPLER)
+                .descriptorCount(1)
+                .stageFlags(VK_SHADER_STAGE_COMPUTE_BIT);
+            bindings.get(1)
+                .binding(1)
+                .descriptorType(VK_DESCRIPTOR_TYPE_STORAGE_BUFFER)
+                .descriptorCount(1)
+                .stageFlags(VK_SHADER_STAGE_COMPUTE_BIT);
+            check(
+                vkCreateDescriptorSetLayout(
+                    device,
+                    VkDescriptorSetLayoutCreateInfo.calloc(stack)
+                        .sType$Default()
+                        .flags(VK_DESCRIPTOR_SET_LAYOUT_CREATE_PUSH_DESCRIPTOR_BIT_KHR)
+                        .pBindings(bindings),
+                    null,
+                    p));
+            setLayout = p.get(0);
+            VkPushConstantRange.Buffer push = VkPushConstantRange.calloc(1, stack);
+            push.get(0)
+                .stageFlags(VK_SHADER_STAGE_COMPUTE_BIT)
+                .size(PUSH);
+            check(
+                vkCreatePipelineLayout(
+                    device,
+                    VkPipelineLayoutCreateInfo.calloc(stack)
+                        .sType$Default()
+                        .setLayoutCount(1)
+                        .pSetLayouts(stack.longs(setLayout))
+                        .pPushConstantRanges(push),
+                    null,
+                    p));
+            layout = p.get(0);
+            long module = compile(stack);
+            VkComputePipelineCreateInfo.Buffer info = VkComputePipelineCreateInfo.calloc(1, stack);
+            info.get(0)
+                .sType$Default()
+                .layout(layout)
+                .stage()
+                .sType$Default()
+                .stage(VK_SHADER_STAGE_COMPUTE_BIT)
+                .module(module)
+                .pName(stack.UTF8("main"));
+            int made = vkCreateComputePipelines(device, VK_NULL_HANDLE, info, null, p);
+            vkDestroyShaderModule(device, module, null);
+            check(made);
+            pipeline = p.get(0);
+            check(
+                vkCreateSampler(
+                    device,
+                    VkSamplerCreateInfo.calloc(stack)
+                        .sType$Default()
+                        .magFilter(VK_FILTER_LINEAR)
+                        .minFilter(VK_FILTER_LINEAR)
+                        .addressModeU(VK_SAMPLER_ADDRESS_MODE_CLAMP_TO_EDGE)
+                        .addressModeV(VK_SAMPLER_ADDRESS_MODE_CLAMP_TO_EDGE)
+                        .addressModeW(VK_SAMPLER_ADDRESS_MODE_CLAMP_TO_EDGE),
+                    null,
+                    p));
+            sampler = p.get(0);
+            check(
+                vkCreateBuffer(
+                    device,
+                    VkBufferCreateInfo.calloc(stack)
+                        .sType$Default()
+                        .size(bufferSize)
+                        .usage(VK_BUFFER_USAGE_STORAGE_BUFFER_BIT | VK_BUFFER_USAGE_TRANSFER_SRC_BIT),
+                    null,
+                    p));
+            buffer = p.get(0);
+            VkMemoryRequirements needs = VkMemoryRequirements.malloc(stack);
+            vkGetBufferMemoryRequirements(device, buffer, needs);
+            VkPhysicalDeviceMemoryProperties types = VkPhysicalDeviceMemoryProperties.calloc(stack);
+            vkGetPhysicalDeviceMemoryProperties(gpu, types);
+            int type = 0;
+            while (type < types.memoryTypeCount()
+                && ((needs.memoryTypeBits() & 1 << type) == 0 || (types.memoryTypes(type)
+                    .propertyFlags() & VK_MEMORY_PROPERTY_DEVICE_LOCAL_BIT) == 0))
+                type++;
+            check(
+                vkAllocateMemory(
+                    device,
+                    VkMemoryAllocateInfo.calloc(stack)
+                        .sType$Default()
+                        .allocationSize(needs.size())
+                        .memoryTypeIndex(type),
+                    null,
+                    p));
+            memory = p.get(0);
+            check(vkBindBufferMemory(device, buffer, memory, 0));
+        }
+    }
+
+    private long compile(MemoryStack stack) {
+        long compiler = Shaderc.shaderc_compiler_initialize();
+        long options = Shaderc.shaderc_compile_options_initialize();
+        Shaderc.shaderc_compile_options_set_optimization_level(options, Shaderc.shaderc_optimization_level_performance);
+        Shaderc.shaderc_compile_options_set_target_env(
+            options,
+            Shaderc.shaderc_target_env_vulkan,
+            Shaderc.shaderc_env_version_vulkan_1_3);
+        long result = Shaderc.shaderc_compile_into_spv(
+            compiler,
+            SHADER,
+            Shaderc.shaderc_compute_shader,
+            "meclipse.comp",
+            "main",
+            options);
+        try {
+            if (Shaderc.shaderc_result_get_compilation_status(result) != Shaderc.shaderc_compilation_status_success)
+                throw new IllegalStateException(Shaderc.shaderc_result_get_error_message(result));
+            ByteBuffer code = Shaderc.shaderc_result_get_bytes(result);
+            LongBuffer p = stack.mallocLong(1);
+            check(
+                vkCreateShaderModule(
+                    device,
+                    VkShaderModuleCreateInfo.calloc(stack)
+                        .sType$Default()
+                        .pCode(code),
+                    null,
+                    p));
+            return p.get(0);
+        } finally {
+            Shaderc.shaderc_result_release(result);
+            Shaderc.shaderc_compile_options_release(options);
+            Shaderc.shaderc_compiler_release(compiler);
+        }
+    }
+
+    /**
+     * Records the conversion into an input picture of the encoder, which ends up in TRANSFER_DST layout.
+     *
+     * @param view    the game's picture, in GENERAL layout
+     * @param topDown false when its first row is the bottom one, as in OpenGL
+     */
+    void record(VkCommandBuffer cmd, long view, int width, int height, boolean topDown, int input) {
+        VideoEncoder.Config c = encoder.config;
+        try (MemoryStack stack = stackPush()) {
+            barrier(
+                stack,
+                cmd,
+                VK_PIPELINE_STAGE_ALL_COMMANDS_BIT,
+                VK_ACCESS_MEMORY_WRITE_BIT,
+                VK_PIPELINE_STAGE_COMPUTE_SHADER_BIT,
+                VK_ACCESS_SHADER_READ_BIT | VK_ACCESS_SHADER_WRITE_BIT);
+            vkCmdBindPipeline(cmd, VK_PIPELINE_BIND_POINT_COMPUTE, pipeline);
+            VkWriteDescriptorSet.Buffer writes = VkWriteDescriptorSet.calloc(2, stack);
+            VkDescriptorImageInfo.Buffer image = VkDescriptorImageInfo.calloc(1, stack);
+            image.get(0)
+                .sampler(sampler)
+                .imageView(view)
+                .imageLayout(VK_IMAGE_LAYOUT_GENERAL);
+            VkDescriptorBufferInfo.Buffer storage = VkDescriptorBufferInfo.calloc(1, stack);
+            storage.get(0)
+                .buffer(buffer)
+                .range(bufferSize);
+            writes.get(0)
+                .sType$Default()
+                .descriptorType(VK_DESCRIPTOR_TYPE_COMBINED_IMAGE_SAMPLER)
+                .descriptorCount(1)
+                .pImageInfo(image);
+            writes.get(1)
+                .sType$Default()
+                .dstBinding(1)
+                .descriptorType(VK_DESCRIPTOR_TYPE_STORAGE_BUFFER)
+                .descriptorCount(1)
+                .pBufferInfo(storage);
+            vkCmdPushDescriptorSetKHR(cmd, VK_PIPELINE_BIND_POINT_COMPUTE, layout, 0, writes);
+            vkCmdPushConstants(cmd, layout, VK_SHADER_STAGE_COMPUTE_BIT, 0, constants(stack, width, height, topDown));
+            vkCmdDispatch(cmd, (encoder.codedWidth / 4 + 7) / 8, (encoder.codedHeight / 2 + 7) / 8, 1);
+            barrier(
+                stack,
+                cmd,
+                VK_PIPELINE_STAGE_COMPUTE_SHADER_BIT,
+                VK_ACCESS_SHADER_WRITE_BIT,
+                VK_PIPELINE_STAGE_ALL_COMMANDS_BIT,
+                VK_ACCESS_MEMORY_READ_BIT | VK_ACCESS_MEMORY_WRITE_BIT);
+
+            VkImageMemoryBarrier.Buffer fresh = VkImageMemoryBarrier.calloc(1, stack);
+            fresh.get(0)
+                .sType$Default()
+                .dstAccessMask(VK_ACCESS_TRANSFER_WRITE_BIT)
+                .oldLayout(VK_IMAGE_LAYOUT_UNDEFINED)
+                .newLayout(VK_IMAGE_LAYOUT_TRANSFER_DST_OPTIMAL)
+                .srcQueueFamilyIndex(VK_QUEUE_FAMILY_IGNORED)
+                .dstQueueFamilyIndex(VK_QUEUE_FAMILY_IGNORED)
+                .image(encoder.inputImages[input])
+                .subresourceRange()
+                .aspectMask(VK_IMAGE_ASPECT_COLOR_BIT)
+                .levelCount(1)
+                .layerCount(1);
+            vkCmdPipelineBarrier(
+                cmd,
+                VK_PIPELINE_STAGE_TOP_OF_PIPE_BIT,
+                VK_PIPELINE_STAGE_TRANSFER_BIT,
+                0,
+                null,
+                null,
+                fresh);
+            VkBufferImageCopy.Buffer copy = VkBufferImageCopy.calloc(2, stack);
+            for (int i = 0; i < 2; i++) {
+                int half = i == 1 && !c.yuv444 ? 2 : 1;
+                copy.get(i)
+                    .bufferOffset(i == 0 ? 0 : (long) encoder.codedWidth * encoder.codedHeight)
+                    .imageSubresource()
+                    .aspectMask(i == 0 ? VK_IMAGE_ASPECT_PLANE_0_BIT : VK_IMAGE_ASPECT_PLANE_1_BIT)
+                    .layerCount(1);
+                copy.get(i)
+                    .imageExtent()
+                    .set(encoder.codedWidth / half, encoder.codedHeight / half, 1);
+            }
+            vkCmdCopyBufferToImage(cmd, buffer, encoder.inputImages[input], VK_IMAGE_LAYOUT_TRANSFER_DST_OPTIMAL, copy);
+        }
+    }
+
+    private ByteBuffer constants(MemoryStack stack, int width, int height, boolean topDown) {
+        VideoEncoder.Config c = encoder.config;
+        // The game's picture is fitted into the canvas, the canvas into the output; what is left over stays black.
+        float cw = canvasWidth > 0 ? canvasWidth : width, ch = canvasHeight > 0 ? canvasHeight : height;
+        float toOutput = Math.min(c.width / cw, c.height / ch);
+        float scale = Math.min(cw / width, ch / height) * toOutput;
+        float w = width * scale, h = height * scale;
+        int taps = filter == 1 ? Math.max(1, Math.min(4, (int) Math.ceil(1 / scale - 0.01f))) : 1;
+        ByteBuffer b = stack.calloc(PUSH);
+        b.putFloat(Math.round((c.width - w) / 2))
+            .putFloat(Math.round((c.height - h) / 2))
+            .putFloat(w)
+            .putFloat(h)
+            .putInt(encoder.codedWidth)
+            .putInt(encoder.codedHeight)
+            .putInt(c.width)
+            .putInt(c.height)
+            .putInt(topDown ? 0 : 1)
+            .putInt(c.yuv444 ? 1 : 0)
+            .putInt(c.fullRange ? 1 : 0)
+            .putInt(c.bt601 ? 1 : 0)
+            .putInt(taps)
+            .putInt(filter == 2 ? 1 : 0)
+            .flip();
+        return b;
+    }
+
+    private static void barrier(MemoryStack stack, VkCommandBuffer cmd, int fromStage, int fromAccess, int toStage,
+        int toAccess) {
+        VkMemoryBarrier.Buffer b = VkMemoryBarrier.calloc(1, stack);
+        b.get(0)
+            .sType$Default()
+            .srcAccessMask(fromAccess)
+            .dstAccessMask(toAccess);
+        vkCmdPipelineBarrier(cmd, fromStage, toStage, 0, b, null, null);
+    }
+
+    void destroy() {
+        vkDestroyPipeline(device, pipeline, null);
+        vkDestroyPipelineLayout(device, layout, null);
+        vkDestroyDescriptorSetLayout(device, setLayout, null);
+        vkDestroySampler(device, sampler, null);
+        vkDestroyBuffer(device, buffer, null);
+        vkFreeMemory(device, memory, null);
+    }
+
+    private static void check(int result) {
+        if (result != VK_SUCCESS)
+            throw new IllegalStateException("Could not set up the picture conversion (Vulkan error " + result + ")");
+    }
+}

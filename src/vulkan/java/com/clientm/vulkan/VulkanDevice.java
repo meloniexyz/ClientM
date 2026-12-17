@@ -91,6 +91,10 @@ final class VulkanDevice {
     private String gpuName = "unknown";
     private VkDevice device;
     private int queueFamily = -1;
+    /** The queue family with the video encoder MeClipse records with, or -1. */
+    private int encodeFamily = -1;
+    /** Waiting for the whole device must not overlap with MeClipse using its queue on its own thread. */
+    static final Object DEVICE_LOCK = new Object();
     private VkQueue queue;
     private long commandPool;
     private final VkPhysicalDeviceMemoryProperties memory = VkPhysicalDeviceMemoryProperties.calloc();
@@ -252,6 +256,24 @@ final class VulkanDevice {
         return device;
     }
 
+    VkPhysicalDevice physicalDevice() {
+        return gpu;
+    }
+
+    int queueFamily() {
+        return queueFamily;
+    }
+
+    int encodeFamily() {
+        return encodeFamily;
+    }
+
+    private void waitIdle() {
+        synchronized (DEVICE_LOCK) {
+            vkDeviceWaitIdle(device);
+        }
+    }
+
     float maxAnisotropy() {
         return maxAnisotropy;
     }
@@ -370,11 +392,38 @@ final class VulkanDevice {
     }
 
     private void createDevice(MemoryStack stack) {
-        VkDeviceQueueCreateInfo.Buffer queues = VkDeviceQueueCreateInfo.calloc(1, stack);
+        try {
+            encodeFamily = com.clientm.vulkan.meclipse.VideoEncoder.encodeFamily(gpu);
+        } catch (Throwable t) {
+            LOG.warn("Could not look for a video encoder", t);
+        }
+        if (encodeFamily >= 0) try {
+            openDevice(stack);
+            return;
+        } catch (Throwable t) {
+            LOG.warn("The graphics card could not be opened with its video encoder; recording is not available", t);
+            encodeFamily = -1;
+        }
+        openDevice(stack);
+    }
+
+    private void openDevice(MemoryStack stack) {
+        boolean video = encodeFamily >= 0;
+        VkDeviceQueueCreateInfo.Buffer queues = VkDeviceQueueCreateInfo.calloc(video ? 2 : 1, stack);
         queues.get(0)
             .sType$Default()
             .queueFamilyIndex(queueFamily)
             .pQueuePriorities(stack.floats(1.0f));
+        if (video) queues.get(1)
+            .sType$Default()
+            .queueFamilyIndex(encodeFamily)
+            .pQueuePriorities(stack.floats(1.0f));
+        String[] more = video ? com.clientm.vulkan.meclipse.VideoEncoder.EXTENSIONS : new String[0];
+        PointerBuffer extensions = stack.mallocPointer(2 + more.length);
+        extensions.put(stack.UTF8(VK_KHR_SWAPCHAIN_EXTENSION_NAME))
+            .put(stack.UTF8(KHRPushDescriptor.VK_KHR_PUSH_DESCRIPTOR_EXTENSION_NAME));
+        for (String name : more) extensions.put(stack.UTF8(name));
+        extensions.flip();
 
         VkPhysicalDeviceFeatures supported = VkPhysicalDeviceFeatures.calloc(stack);
         vkGetPhysicalDeviceFeatures(gpu, supported);
@@ -395,6 +444,7 @@ final class VulkanDevice {
         VkPhysicalDeviceVulkan12Features v12 = VkPhysicalDeviceVulkan12Features.calloc(stack)
             .sType$Default()
             .drawIndirectCount(true)
+            .timelineSemaphore(video)
             .pNext(v13.address());
         VkPhysicalDeviceVulkan11Features v11 = VkPhysicalDeviceVulkan11Features.calloc(stack)
             .sType$Default()
@@ -406,10 +456,7 @@ final class VulkanDevice {
             .pNext(v11.address())
             .pQueueCreateInfos(queues)
             .pEnabledFeatures(features)
-            .ppEnabledExtensionNames(
-                stack.pointers(
-                    stack.UTF8(VK_KHR_SWAPCHAIN_EXTENSION_NAME),
-                    stack.UTF8(KHRPushDescriptor.VK_KHR_PUSH_DESCRIPTOR_EXTENSION_NAME)));
+            .ppEnabledExtensionNames(extensions);
         PointerBuffer pDevice = stack.mallocPointer(1);
         check(vkCreateDevice(gpu, info, null, pDevice), "open the graphics card");
         device = new VkDevice(pDevice.get(0), gpu, info);
@@ -760,7 +807,7 @@ final class VulkanDevice {
         acquiredIndex = -1;
         if (needsRebuild) {
             drainSubmits();
-            vkDeviceWaitIdle(device);
+            waitIdle();
             createSwapchain();
             if (needsRebuild) return null;
         }
@@ -958,7 +1005,7 @@ final class VulkanDevice {
                 if (direct) index = acquiredIndex;
                 if (!triedEarly && needsRebuild) {
                     drainSubmits();
-                    vkDeviceWaitIdle(device);
+                    waitIdle();
                     createSwapchain();
                 }
                 if (!triedEarly && !needsRebuild) {
@@ -983,10 +1030,31 @@ final class VulkanDevice {
                     // No image within the time limit (display off, window hidden): this frame is not shown.
                     else if (index < 0 && acquired != VK_TIMEOUT && acquired != VK_NOT_READY) needsRebuild = true;
                 }
+                final com.clientm.vulkan.meclipse.Recorder recorder = MeClipse.session;
+                final VulkanImage picture = direct ? swapTargets[index] : screen;
+                final int recordInto = recorder == null || picture == null ? -1 : recorder.due(System.nanoTime());
+                if (recordInto >= 0) {
+                    Barriers.outsideRendering.run();
+                    recorder.record(
+                        cmd,
+                        picture.view,
+                        picture.width,
+                        picture.height,
+                        direct || picture.topDown,
+                        recordInto);
+                    stamp("recording");
+                }
                 stamp("present blit");
                 if (direct) {
                     // The screen was drawn straight into the window's image: it only has to be handed over.
                     Barriers.full(cmd);
+                    if (recorder != null) recorder.drawDot(
+                        cmd,
+                        swapImages[index],
+                        VK_IMAGE_LAYOUT_GENERAL,
+                        swapFormat == VK_FORMAT_B8G8R8A8_UNORM,
+                        swapWidth,
+                        swapHeight);
                     Barriers.image(
                         cmd,
                         swapImages[index],
@@ -1065,6 +1133,16 @@ final class VulkanDevice {
                             blit,
                             VK_FILTER_NEAREST);
                     }
+                    if (recorder != null) {
+                        Barriers.full(cmd);
+                        recorder.drawDot(
+                            cmd,
+                            swapImages[index],
+                            VK_IMAGE_LAYOUT_TRANSFER_DST_OPTIMAL,
+                            swapFormat == VK_FORMAT_B8G8R8A8_UNORM,
+                            swapWidth,
+                            swapHeight);
+                    }
                     Barriers.image(
                         cmd,
                         swapImages[index],
@@ -1092,6 +1170,7 @@ final class VulkanDevice {
                 final long signal = index >= 0 ? renderDone[index] : 0;
                 final long chain = swapchain;
                 final long number = frameNumber;
+                final long recordTag = recordInto >= 0 ? recorder.tag() : 0;
                 long ts = Stats.ON ? System.nanoTime() : 0;
                 if (Stats.ON) Stats.handoffStart = ts;
                 submitAsync(() -> {
@@ -1104,8 +1183,19 @@ final class VulkanDevice {
                         if (waitFor != 0) submit.waitSemaphoreCount(1)
                             .pWaitSemaphores(ps.longs(waitFor))
                             .pWaitDstStageMask(ps.ints(waitStage));
-                        if (signal != 0) submit.pSignalSemaphores(ps.longs(signal));
+                        if (recordInto >= 0) {
+                            // The encoder waits for this frame's number on MeClipse's own semaphore.
+                            long timeline = recorder.timeline();
+                            submit.pSignalSemaphores(signal != 0 ? ps.longs(timeline, signal) : ps.longs(timeline))
+                                .pNext(
+                                    org.lwjgl.vulkan.VkTimelineSemaphoreSubmitInfo.calloc(ps)
+                                        .sType$Default()
+                                        .signalSemaphoreValueCount(signal != 0 ? 2 : 1)
+                                        .pSignalSemaphoreValues(signal != 0 ? ps.longs(number, 0) : ps.longs(number))
+                                        .address());
+                        } else if (signal != 0) submit.pSignalSemaphores(ps.longs(signal));
                         check(vkQueueSubmit(queue, submit, fence), "submit a frame");
+                        if (recordInto >= 0) recorder.submitted(recordInto, recordTag, number);
                         submittedFrame = number;
                         if (Stats.ON) Stats.submitNs += System.nanoTime() - Stats.handoffStart;
                         if (image >= 0) {
@@ -1199,7 +1289,8 @@ final class VulkanDevice {
         if (device != null) {
             drainSubmits();
             submitter.shutdown();
-            vkDeviceWaitIdle(device);
+            MeClipse.shutdown();
+            waitIdle();
             savePipelineCache();
             try {
                 beforeDestroy.run();

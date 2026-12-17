@@ -89,7 +89,8 @@
     "MixinRenderBlocks_HideFoliage",
     "MixinTextureAtlasSprite_ClearGlass",
     "MixinRendererOptionPages_ClientM",
-    "MixinSodiumGameOptionPages_RenderScale"
+    "MixinSodiumGameOptionPages_RenderScale",
+    "MixinReeseSodiumVideoOptionsScreen_MeClipse"
   ],
   "server": []
 }

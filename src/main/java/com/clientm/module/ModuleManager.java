@@ -114,6 +114,7 @@ public class ModuleManager {
         register(new com.clientm.module.impl.BorderlessFullscreenModule());
         register(new com.clientm.module.impl.HitFixModule());
         register(new com.clientm.module.impl.CustomSkiesModule());
+        register(new com.clientm.module.impl.MeClipseModule());
         // #endif
         register(new com.clientm.module.impl.ServerInfoModule());
         register(new com.clientm.module.impl.HitMarkerModule());
@@ -302,6 +303,7 @@ public class ModuleManager {
             appliedObsRoom = obsRoom;
             vulkanGate(obsRoom ? "obsRoomOn" : "obsRoomOff");
         }
+        com.clientm.module.impl.MeClipseModule.tick();
         // #endif
         boolean vsync = Minecraft.getMinecraft().gameSettings.enableVsync;
         if (appliedVsync == null || appliedVsync != vsync) {
