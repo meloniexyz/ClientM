@@ -91,8 +91,8 @@ final class VulkanDevice {
     private String gpuName = "unknown";
     private VkDevice device;
     private int queueFamily = -1;
-    /** The queue family with the video encoder MeClipse records with, or -1. */
-    private int encodeFamily = -1;
+    /** The video encoder MeClipse records with, or null. */
+    private com.clientm.vulkan.meclipse.VideoEncoder.Support encoder;
     /** Waiting for the whole device must not overlap with MeClipse using its queue on its own thread. */
     static final Object DEVICE_LOCK = new Object();
     private VkQueue queue;
@@ -264,8 +264,8 @@ final class VulkanDevice {
         return queueFamily;
     }
 
-    int encodeFamily() {
-        return encodeFamily;
+    com.clientm.vulkan.meclipse.VideoEncoder.Support encoder() {
+        return encoder;
     }
 
     private void waitIdle() {
@@ -393,22 +393,22 @@ final class VulkanDevice {
 
     private void createDevice(MemoryStack stack) {
         try {
-            encodeFamily = com.clientm.vulkan.meclipse.VideoEncoder.encodeFamily(gpu);
+            encoder = com.clientm.vulkan.meclipse.VideoEncoder.find(gpu);
         } catch (Throwable t) {
             LOG.warn("Could not look for a video encoder", t);
         }
-        if (encodeFamily >= 0) try {
+        if (encoder != null) try {
             openDevice(stack);
             return;
         } catch (Throwable t) {
             LOG.warn("The graphics card could not be opened with its video encoder; recording is not available", t);
-            encodeFamily = -1;
+            encoder = null;
         }
         openDevice(stack);
     }
 
     private void openDevice(MemoryStack stack) {
-        boolean video = encodeFamily >= 0;
+        boolean video = encoder != null;
         VkDeviceQueueCreateInfo.Buffer queues = VkDeviceQueueCreateInfo.calloc(video ? 2 : 1, stack);
         queues.get(0)
             .sType$Default()
@@ -416,9 +416,9 @@ final class VulkanDevice {
             .pQueuePriorities(stack.floats(1.0f));
         if (video) queues.get(1)
             .sType$Default()
-            .queueFamilyIndex(encodeFamily)
+            .queueFamilyIndex(encoder.family)
             .pQueuePriorities(stack.floats(1.0f));
-        String[] more = video ? com.clientm.vulkan.meclipse.VideoEncoder.EXTENSIONS : new String[0];
+        String[] more = video ? encoder.extensions() : new String[0];
         PointerBuffer extensions = stack.mallocPointer(2 + more.length);
         extensions.put(stack.UTF8(VK_KHR_SWAPCHAIN_EXTENSION_NAME))
             .put(stack.UTF8(KHRPushDescriptor.VK_KHR_PUSH_DESCRIPTOR_EXTENSION_NAME));
@@ -450,6 +450,11 @@ final class VulkanDevice {
             .sType$Default()
             .shaderDrawParameters(true)
             .pNext(v12.address());
+        if (video && encoder.codecs.contains(com.clientm.vulkan.meclipse.VideoEncoder.Codec.AV1)) v13.pNext(
+            org.lwjgl.vulkan.VkPhysicalDeviceVideoEncodeAV1FeaturesKHR.calloc(stack)
+                .sType$Default()
+                .videoEncodeAV1(true)
+                .address());
 
         VkDeviceCreateInfo info = VkDeviceCreateInfo.calloc(stack)
             .sType$Default()

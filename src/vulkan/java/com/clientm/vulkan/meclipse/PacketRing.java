@@ -19,6 +19,7 @@ final class PacketRing {
     static final long NONE = Long.MAX_VALUE;
 
     private final long base, capacity;
+    private final boolean startCodes;
     private final int mask;
     private final long[] position, tags;
     private final int[] sizes;
@@ -28,7 +29,9 @@ final class PacketRing {
     private long first, next;
     private final long[] pins = { NONE, NONE };
 
-    PacketRing(long capacity, int maxPictures) {
+    /** @param startCodes whether pictures come as units with start codes (not AV1) */
+    PacketRing(long capacity, int maxPictures, boolean startCodes) {
+        this.startCodes = startCodes;
         this.capacity = capacity;
         base = MemoryUtil.nmemAlloc(capacity);
         if (base == 0)
@@ -69,13 +72,25 @@ final class PacketRing {
         if (first == next) at += (capacity - at % capacity) % capacity;
         int i = (int) (next & mask);
         position[i] = at;
-        sizes[i] = store(data, base + at % capacity);
+        sizes[i] = startCodes ? store(data, base + at % capacity) : copy(data, base + at % capacity);
         tags[i] = tag;
         keys[i] = key;
         writeAt = at + sizes[i];
         next++;
         notifyAll();
         return true;
+    }
+
+    /** Copies an AV1 picture, without the delimiter before it, which MP4 does not want. */
+    private static int copy(ByteBuffer data, long to) {
+        long from = MemoryUtil.memAddress(data);
+        int n = data.remaining();
+        if (n > 2 && MemoryUtil.memGetByte(from) == 0x12 && MemoryUtil.memGetByte(from + 1) == 0) {
+            from += 2;
+            n -= 2;
+        }
+        MemoryUtil.memCopy(from, to, n);
+        return n;
     }
 
     /** Copies start-code separated units as length-prefixed ones; returns the bytes written. */

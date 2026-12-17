@@ -27,9 +27,12 @@ final class DirectFile implements Closeable {
     private final File file;
     private final FileChannel channel;
     private final ByteBuffer block;
+    private final boolean gentle;
     private long blockAt;
 
-    DirectFile(File file) throws IOException {
+    /** @param gentle leave the disk time for others between the blocks: slower, for files that are in no hurry */
+    DirectFile(File file, boolean gentle) throws IOException {
+        this.gentle = gentle;
         this.file = file;
         channel = open(file);
         long memory = MemoryUtil.nmemAlignedAlloc(ALIGN, BLOCK);
@@ -65,7 +68,10 @@ final class DirectFile implements Closeable {
             data.position(data.position() + n);
             if (block.hasRemaining()) return;
             block.flip();
+            long start = System.nanoTime();
             while (block.hasRemaining()) channel.write(block);
+            if (gentle)
+                java.util.concurrent.locks.LockSupport.parkNanos(Math.min(200_000_000L, System.nanoTime() - start));
             block.clear();
             blockAt += BLOCK;
         }

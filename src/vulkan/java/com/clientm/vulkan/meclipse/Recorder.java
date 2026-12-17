@@ -36,6 +36,8 @@ public final class Recorder {
 
     private static final Logger LOG = LogManager.getLogger("ClientM/MeClipse");
     private static final int RECORDING = 0, REPLAY = 1;
+    /** Memory that stays free for the game and everything else. */
+    private static final long KEEP_MEMORY = 1L << 30;
     /** Room for the disk to fall behind while only recording; used only as far as it does. */
     private static final long WRITE_BUFFER = 1536L << 20;
     private static final long KEEP_FREE = 1L << 30;
@@ -222,14 +224,25 @@ public final class Recorder {
         return WRITING.get() > 0;
     }
 
+    /** When a picture was last written. A slow disk can be minutes behind, so only a stuck one is given up on. */
+    private static volatile long lastWrite;
+
+    private static void waitForFiles(java.util.function.BooleanSupplier unfinished) throws InterruptedException {
+        long start = System.nanoTime();
+        while (unfinished.getAsBoolean() && System.nanoTime() - Math.max(start, lastWrite) < 60_000_000_000L)
+            Thread.sleep(20);
+    }
+
     private static final java.util.Set<Thread> ALIVE = java.util.concurrent.ConcurrentHashMap.newKeySet();
 
     /** Waits for sessions that are still finishing their files and freeing their memory. */
     public static void waitForAll() {
-        for (Thread t : ALIVE) try {
-            t.join(30_000);
+        try {
+            // The video is only playable once its end is written, so quitting the game has to wait for it.
+            waitForFiles(() -> isWriting() || !ALIVE.isEmpty());
         } catch (InterruptedException e) {
-            return;
+            Thread.currentThread()
+                .interrupt();
         }
     }
 
@@ -243,7 +256,7 @@ public final class Recorder {
     public void closeAndWait() {
         close();
         try {
-            thread.join(30_000);
+            waitForFiles(thread::isAlive);
         } catch (InterruptedException e) {
             Thread.currentThread()
                 .interrupt();
@@ -280,7 +293,16 @@ public final class Recorder {
         dot = new RecordingDot(gpu, device);
         long bytes = settings.replay ? Math.max(settings.replayBytes, 64L << 20) : WRITE_BUFFER;
         int pictures = settings.replay ? (settings.replaySeconds + 15) * v.fps : 32768;
-        ring = new PacketRing(bytes, pictures);
+        // Without free memory Windows moves the game's own to the disk, and the game freezes for seconds at a time.
+        long most = Math.max(256L << 20, freeMemory() - KEEP_MEMORY);
+        if (bytes > most) {
+            bytes = most;
+            if (settings.replay) say.accept(
+                "Only " + (most >> 20)
+                    + " MB of memory can be used for the replay buffer right now, so replays may be shorter."
+                    + " Closing other programs helps");
+        }
+        ring = new PacketRing(bytes, pictures, v.codec != VideoEncoder.Codec.AV1);
         try (MemoryStack stack = stackPush()) {
             VkSemaphoreTypeCreateInfo type = VkSemaphoreTypeCreateInfo.calloc(stack)
                 .sType$Default()
@@ -301,13 +323,23 @@ public final class Recorder {
         startedAt = System.nanoTime();
         ready = true;
         LOG.info(
-            "Ready: {}x{} at {} FPS, {}{}, {}",
+            "Ready: {} {}x{} at {} FPS, {}{}, {}",
+            v.codec.label,
             v.width,
             v.height,
             v.fps,
             v.rate,
             v.rate == VideoEncoder.Rate.CQP ? " " + v.qp : " " + v.bitrate / 1_000_000 + " Mbps",
-            v.yuv444 ? "4:4:4" : v.high ? "High" : "Baseline");
+            v.yuv444 ? "4:4:4" : v.codec != VideoEncoder.Codec.H264 ? "4:2:0" : v.high ? "High" : "Baseline");
+    }
+
+    private static long freeMemory() {
+        try {
+            return ((com.sun.management.OperatingSystemMXBean) java.lang.management.ManagementFactory
+                .getOperatingSystemMXBean()).getFreePhysicalMemorySize();
+        } catch (Throwable t) {
+            return Long.MAX_VALUE;
+        }
     }
 
     private void loop() throws InterruptedException {
@@ -365,9 +397,8 @@ public final class Recorder {
         // The files are written from the ring, so they have to be finished first.
         FileWriter w = recording;
         if (w != null) w.finish();
-        long giveUp = System.currentTimeMillis() + 60_000;
         try {
-            while ((recording != null || savingReplay) && System.currentTimeMillis() < giveUp) Thread.sleep(20);
+            waitForFiles(() -> recording != null || savingReplay);
         } catch (InterruptedException ignored) {}
         boolean idle = recording == null && !savingReplay;
         // Pictures the game still records into (only after an error) must reach the graphics card before freeing.
@@ -429,7 +460,7 @@ public final class Recorder {
             File file = null;
             try {
                 file = name();
-                try (Mp4Writer w = new Mp4Writer(file, settings.video, encoder.header)) {
+                try (Mp4Writer w = new Mp4Writer(file, settings.video, encoder.header, pin == REPLAY)) {
                     out = w;
                     write(w);
                 }
@@ -473,6 +504,7 @@ public final class Recorder {
                 if (n >= end) return;
                 w.add(ring.data(n), ring.tag(n), ring.key(n));
                 ring.pin(pin, n + 1);
+                lastWrite = System.nanoTime();
                 behind = Math.max(behind, ring.behind(pin));
                 if (n % 512 == 0 && settings.folder.getUsableSpace() < KEEP_FREE) {
                     say.accept("The disk is nearly full: the recording was ended");

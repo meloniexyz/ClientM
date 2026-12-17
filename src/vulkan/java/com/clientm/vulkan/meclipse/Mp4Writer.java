@@ -8,7 +8,8 @@ import java.nio.ByteBuffer;
 import java.util.Arrays;
 
 /**
- * Writes one H.264 video track to an MP4 file. Times are counted in frames of the chosen rate, so a picture that was
+ * Writes one video track (H.264, H.265 or AV1) to an MP4 file. Times are counted in frames of the chosen rate, so a
+ * picture that was
  * left out only makes the one before it last longer.
  */
 final class Mp4Writer implements Closeable {
@@ -23,18 +24,21 @@ final class Mp4Writer implements Closeable {
     private long[] times = new long[4096];
     private boolean[] keys = new boolean[4096];
 
-    /** @param header the encoder's SPS and PPS with start codes */
-    Mp4Writer(File file, VideoEncoder.Config config, byte[] header) throws IOException {
+    /**
+     * @param header the encoder's headers, see {@link VideoEncoder#header}
+     * @param gentle see {@link DirectFile}
+     */
+    Mp4Writer(File file, VideoEncoder.Config config, byte[] header, boolean gentle) throws IOException {
         this.file = file;
         this.config = config;
         this.header = header;
-        out = new DirectFile(file);
+        out = new DirectFile(file, gentle);
         Box ftyp = new Box("ftyp");
         ftyp.text("isom")
             .i32(0x200)
             .text("isom")
             .text("iso2")
-            .text("avc1")
+            .text(config.codec == VideoEncoder.Codec.AV1 ? "av01" : entry())
             .text("mp41");
         out.write(ByteBuffer.wrap(ftyp.bytes()));
         mdatAt = out.size();
@@ -191,7 +195,7 @@ final class Mp4Writer implements Closeable {
         return new Box("stbl").box(
             new Box("stsd").i32(0)
                 .i32(1)
-                .box(avc1()))
+                .box(sample()))
             .box(stts)
             .box(stss)
             .box(stsc)
@@ -199,9 +203,21 @@ final class Mp4Writer implements Closeable {
             .box(co64);
     }
 
-    private Box avc1() {
-        // Split the header into its SPS and PPS.
-        byte[] sps = null, pps = null;
+    /** The name of the track's format. */
+    private String entry() {
+        switch (config.codec) {
+            case H265:
+                return "hvc1";
+            case AV1:
+                return "av01";
+            default:
+                return "avc1";
+        }
+    }
+
+    /** The header's units, without their start codes. */
+    private java.util.List<byte[]> units() {
+        java.util.List<byte[]> units = new java.util.ArrayList<>();
         int start = -1;
         for (int i = 0; i <= header.length; i++) {
             boolean code = i + 3 <= header.length && header[i] == 0 && header[i + 1] == 0 && header[i + 2] == 1;
@@ -209,12 +225,19 @@ final class Mp4Writer implements Closeable {
             if (start >= 0) {
                 int end = i;
                 while (end > start && header[end - 1] == 0) end--;
-                byte[] unit = Arrays.copyOfRange(header, start, end);
-                if ((unit[0] & 31) == 7) sps = unit;
-                else if ((unit[0] & 31) == 8) pps = unit;
+                units.add(Arrays.copyOfRange(header, start, end));
             }
             start = i + 3;
             i += 2;
+        }
+        return units;
+    }
+
+    private Box avcC() {
+        byte[] sps = null, pps = null;
+        for (byte[] unit : units()) {
+            if ((unit[0] & 31) == 7) sps = unit;
+            else if ((unit[0] & 31) == 8) pps = unit;
         }
         if (sps == null || pps == null) throw new IllegalStateException("The encoder's header is incomplete");
         Box avcC = new Box("avcC").i8(1)
@@ -232,13 +255,73 @@ final class Mp4Writer implements Closeable {
             .i8(0xF8)
             .i8(0xF8)
             .i8(0);
+        return avcC;
+    }
+
+    private Box hvcC() {
+        byte[][] sets = new byte[3][];
+        for (byte[] unit : units()) {
+            int type = (unit[0] >> 1 & 63) - 32;
+            if (type >= 0 && type < 3) sets[type] = unit;
+        }
+        if (sets[0] == null || sets[1] == null || sets[2] == null)
+            throw new IllegalStateException("The encoder's header is incomplete");
+        // Profile, tier and level are copied from the SPS: 12 bytes after the unit's 2 and one more. The bytes 3 that
+        // only keep start codes from appearing do not count.
+        byte[] sps = sets[1], level = new byte[12];
+        for (int i = 2, at = -1, zeros = 0; at < 12; i++) {
+            if (zeros >= 2 && sps[i] == 3) {
+                zeros = 0;
+                continue;
+            }
+            zeros = sps[i] == 0 ? zeros + 1 : 0;
+            if (at >= 0) level[at] = sps[i];
+            at++;
+        }
+        Box hvcC = new Box("hvcC").i8(1)
+            .raw(level)
+            .i16(0xF000)
+            .i8(0xFC)
+            .i8(config.yuv444 ? 0xFF : 0xFD)
+            .i8(0xF8)
+            .i8(0xF8)
+            .i16(0)
+            .i8(0x0F)
+            .i8(3);
+        for (int i = 0; i < 3; i++) hvcC.i8(0x80 | 32 + i)
+            .i16(1)
+            .i16(sets[i].length)
+            .raw(sets[i]);
+        return hvcC;
+    }
+
+    private Box av1C() {
+        // Without its delimiter, if there is one.
+        byte[] sequence = header.length > 2 && header[0] == 0x12 && header[1] == 0
+            ? Arrays.copyOfRange(header, 2, header.length)
+            : header;
+        // The sequence header starts with a type byte and its length (a byte, unless it is very long). Then, with no
+        // timing information: profile (3 bits), 4 flags, operating points (5), what the point is for (12), level (5)
+        // and, from level 8 on, the tier (1).
+        int profile = sequence[2] >> 5 & 7, level = sequence[5] >> 3 & 31;
+        int tier = level > 7 ? sequence[5] >> 2 & 1 : 0;
+        return new Box("av1C").i8(0x81)
+            .i8(profile << 5 | level)
+            .i8(tier << 7 | (config.yuv444 ? 0 : 0x0C))
+            .i8(0)
+            .raw(sequence);
+    }
+
+    private Box sample() {
+        Box codec = config.codec == VideoEncoder.Codec.H265 ? hvcC()
+            : config.codec == VideoEncoder.Codec.AV1 ? av1C() : avcC();
         int primaries = config.bt601 ? 6 : 1;
         Box colr = new Box("colr").text("nclx")
             .i16(primaries)
             .i16(primaries)
             .i16(primaries)
             .i8(config.fullRange ? 0x80 : 0);
-        return new Box("avc1").zeros(6)
+        return new Box(entry()).zeros(6)
             .i16(1)
             .zeros(16)
             .i16(config.width)
@@ -250,7 +333,7 @@ final class Mp4Writer implements Closeable {
             .zeros(32)
             .i16(24)
             .i16(0xFFFF)
-            .box(avcC)
+            .box(codec)
             .box(colr);
     }
 

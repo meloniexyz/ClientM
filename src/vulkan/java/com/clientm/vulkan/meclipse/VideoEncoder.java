@@ -1,11 +1,12 @@
 package com.clientm.vulkan.meclipse;
 
 import static org.lwjgl.system.MemoryStack.stackPush;
+import static org.lwjgl.vulkan.KHRVideoEncodeAV1.*;
 import static org.lwjgl.vulkan.KHRVideoEncodeH264.*;
+import static org.lwjgl.vulkan.KHRVideoEncodeH265.*;
 import static org.lwjgl.vulkan.KHRVideoEncodeQueue.*;
 import static org.lwjgl.vulkan.KHRVideoQueue.*;
 import static org.lwjgl.vulkan.VK13.*;
-import static org.lwjgl.vulkan.video.STDVulkanVideoCodecH264.*;
 
 import java.nio.ByteBuffer;
 import java.nio.IntBuffer;
@@ -43,16 +44,6 @@ import org.lwjgl.vulkan.VkVideoBeginCodingInfoKHR;
 import org.lwjgl.vulkan.VkVideoCapabilitiesKHR;
 import org.lwjgl.vulkan.VkVideoCodingControlInfoKHR;
 import org.lwjgl.vulkan.VkVideoEncodeCapabilitiesKHR;
-import org.lwjgl.vulkan.VkVideoEncodeH264CapabilitiesKHR;
-import org.lwjgl.vulkan.VkVideoEncodeH264DpbSlotInfoKHR;
-import org.lwjgl.vulkan.VkVideoEncodeH264NaluSliceInfoKHR;
-import org.lwjgl.vulkan.VkVideoEncodeH264PictureInfoKHR;
-import org.lwjgl.vulkan.VkVideoEncodeH264ProfileInfoKHR;
-import org.lwjgl.vulkan.VkVideoEncodeH264RateControlInfoKHR;
-import org.lwjgl.vulkan.VkVideoEncodeH264RateControlLayerInfoKHR;
-import org.lwjgl.vulkan.VkVideoEncodeH264SessionParametersAddInfoKHR;
-import org.lwjgl.vulkan.VkVideoEncodeH264SessionParametersCreateInfoKHR;
-import org.lwjgl.vulkan.VkVideoEncodeH264SessionParametersGetInfoKHR;
 import org.lwjgl.vulkan.VkVideoEncodeInfoKHR;
 import org.lwjgl.vulkan.VkVideoEncodeQualityLevelInfoKHR;
 import org.lwjgl.vulkan.VkVideoEncodeRateControlInfoKHR;
@@ -67,26 +58,50 @@ import org.lwjgl.vulkan.VkVideoReferenceSlotInfoKHR;
 import org.lwjgl.vulkan.VkVideoSessionCreateInfoKHR;
 import org.lwjgl.vulkan.VkVideoSessionMemoryRequirementsKHR;
 import org.lwjgl.vulkan.VkVideoSessionParametersCreateInfoKHR;
-import org.lwjgl.vulkan.video.StdVideoEncodeH264PictureInfo;
-import org.lwjgl.vulkan.video.StdVideoEncodeH264ReferenceInfo;
-import org.lwjgl.vulkan.video.StdVideoEncodeH264ReferenceListsInfo;
-import org.lwjgl.vulkan.video.StdVideoEncodeH264SliceHeader;
-import org.lwjgl.vulkan.video.StdVideoH264PictureParameterSet;
-import org.lwjgl.vulkan.video.StdVideoH264SequenceParameterSet;
-import org.lwjgl.vulkan.video.StdVideoH264SequenceParameterSetVui;
 
 import me.eigenraven.lwjgl3ify.api.Lwjgl3Aware;
 
 /**
- * H.264 encoding on the graphics card's video encoder, straight from Vulkan images (VK_KHR_video_encode_h264). No
- * B-frames and one reference, the fastest arrangement. Not thread safe: one thread submits and collects.
+ * Encoding on the graphics card's video encoder, straight from Vulkan images (VK_KHR_video_encode_queue); the formats
+ * themselves are {@link VideoCodec}s. No B-frames and one reference, the fastest arrangement. Not thread safe: one
+ * thread submits and collects.
  */
 @Lwjgl3Aware
 public final class VideoEncoder {
 
-    /** The extensions the device has to be created with. */
-    public static final String[] EXTENSIONS = { VK_KHR_VIDEO_QUEUE_EXTENSION_NAME,
-        VK_KHR_VIDEO_ENCODE_QUEUE_EXTENSION_NAME, VK_KHR_VIDEO_ENCODE_H264_EXTENSION_NAME };
+    /** The formats, in the order "Automatic" prefers them: H.264 is the fastest and opens everywhere. */
+    public enum Codec {
+
+        H264("H.264", VK_VIDEO_CODEC_OPERATION_ENCODE_H264_BIT_KHR, VK_KHR_VIDEO_ENCODE_H264_EXTENSION_NAME),
+        H265("H.265", VK_VIDEO_CODEC_OPERATION_ENCODE_H265_BIT_KHR, VK_KHR_VIDEO_ENCODE_H265_EXTENSION_NAME),
+        AV1("AV1", VK_VIDEO_CODEC_OPERATION_ENCODE_AV1_BIT_KHR, VK_KHR_VIDEO_ENCODE_AV1_EXTENSION_NAME);
+
+        public final String label;
+        final int operation;
+        final String extension;
+
+        Codec(String label, int operation, String extension) {
+            this.label = label;
+            this.operation = operation;
+            this.extension = extension;
+        }
+    }
+
+    /** What a graphics card can encode, and what the device has to be created with for it. */
+    @Lwjgl3Aware
+    public static final class Support {
+
+        public int family;
+        public final java.util.EnumSet<Codec> codecs = java.util.EnumSet.noneOf(Codec.class);
+
+        public String[] extensions() {
+            java.util.List<String> all = new java.util.ArrayList<>();
+            all.add(VK_KHR_VIDEO_QUEUE_EXTENSION_NAME);
+            all.add(VK_KHR_VIDEO_ENCODE_QUEUE_EXTENSION_NAME);
+            for (Codec c : codecs) all.add(c.extension);
+            return all.toArray(new String[0]);
+        }
+    }
 
     public enum Rate {
         CQP,
@@ -98,10 +113,11 @@ public final class VideoEncoder {
     public static final class Config {
 
         public int width, height, fps = 60;
+        public Codec codec = Codec.H264;
         public Rate rate = Rate.CQP;
         public int qp = 20;
         public long bitrate = 50_000_000;
-        /** Baseline (CAVLC) is the fast one; High (CABAC, 8x8 blocks) makes smaller files. */
+        /** H.264 only: Baseline (CAVLC) is the fast one; High (CABAC, 8x8 blocks) makes smaller files. */
         public boolean high;
         /** Full colour resolution; always uses the High 4:4:4 profile. */
         public boolean yuv444;
@@ -137,9 +153,10 @@ public final class VideoEncoder {
     /** Input pictures (NV12, or its 4:4:4 version), usable on every queue family given to the constructor. */
     public final long[] inputImages;
     private final long[] inputMemory, inputViews;
-    /** SPS and PPS with start codes. */
+    /** The format's headers: SPS and PPS (and VPS) with start codes, or AV1's sequence header. */
     public final byte[] header;
 
+    private final VideoCodec codec;
     private final VkPhysicalDevice gpu;
     private final VkDevice device;
     private final VkQueue queue;
@@ -158,24 +175,23 @@ public final class VideoEncoder {
     private boolean forceKey;
     private final Packet packet = new Packet();
 
-    /** The queue family that can encode H.264, or -1. */
-    public static int encodeFamily(VkPhysicalDevice gpu) {
+    /** What the card can encode, or null when it cannot. */
+    public static Support find(VkPhysicalDevice gpu) {
         try (MemoryStack stack = stackPush()) {
             IntBuffer n = stack.mallocInt(1);
             vkEnumerateDeviceExtensionProperties(gpu, (String) null, n, null);
+            java.util.Set<String> has = new java.util.HashSet<>();
             VkExtensionProperties.Buffer found = VkExtensionProperties.malloc(n.get(0));
             try {
                 vkEnumerateDeviceExtensionProperties(gpu, (String) null, n, found);
-                for (String wanted : EXTENSIONS) {
-                    boolean has = false;
-                    for (int i = 0; i < n.get(0) && !has; i++) has = wanted.equals(
-                        found.get(i)
-                            .extensionNameString());
-                    if (!has) return -1;
-                }
+                for (int i = 0; i < n.get(0); i++) has.add(
+                    found.get(i)
+                        .extensionNameString());
             } finally {
                 found.free();
             }
+            if (!has.contains(VK_KHR_VIDEO_QUEUE_EXTENSION_NAME)
+                || !has.contains(VK_KHR_VIDEO_ENCODE_QUEUE_EXTENSION_NAME)) return null;
             vkGetPhysicalDeviceQueueFamilyProperties2(gpu, n, null);
             VkQueueFamilyProperties2.Buffer props = VkQueueFamilyProperties2.calloc(n.get(0), stack);
             VkQueueFamilyVideoPropertiesKHR.Buffer video = VkQueueFamilyVideoPropertiesKHR.calloc(n.get(0), stack);
@@ -189,9 +205,15 @@ public final class VideoEncoder {
                             .address());
             }
             vkGetPhysicalDeviceQueueFamilyProperties2(gpu, n, props);
-            for (int i = 0; i < n.get(0); i++) if ((video.get(i)
-                .videoCodecOperations() & VK_VIDEO_CODEC_OPERATION_ENCODE_H264_BIT_KHR) != 0) return i;
-            return -1;
+            Support best = null;
+            for (int i = 0; i < n.get(0); i++) {
+                Support s = new Support();
+                s.family = i;
+                for (Codec c : Codec.values()) if (has.contains(c.extension) && (video.get(i)
+                    .videoCodecOperations() & c.operation) != 0) s.codecs.add(c);
+                if (s.codecs.size() > (best == null ? 0 : best.codecs.size())) best = s;
+            }
+            return best;
         }
     }
 
@@ -203,10 +225,12 @@ public final class VideoEncoder {
         this.device = device;
         this.config = config;
         this.families = withFamily(writers, encodeFamily);
-        codedWidth = (config.width + 15) & ~15;
-        codedHeight = (config.height + 15) & ~15;
+        codec = VideoCodec.of(config);
+        int block = codec.blockSize();
+        codedWidth = (config.width + block - 1) & -block;
+        codedHeight = (config.height + block - 1) & -block;
         format = config.yuv444 ? VK_FORMAT_G8_B8R8_2PLANE_444_UNORM : VK_FORMAT_G8_B8R8_2PLANE_420_UNORM;
-        bufferSize = Math.max(1 << 20, codedWidth * codedHeight * (config.yuv444 ? 3 : 2));
+        bufferSize = Math.max(1 << 20, codedWidth * codedHeight * (config.yuv444 ? 3 : 2)) + 4095 & ~4095;
         inputImages = new long[config.inputs];
         inputMemory = new long[config.inputs];
         inputViews = new long[config.inputs];
@@ -237,25 +261,16 @@ public final class VideoEncoder {
         return out;
     }
 
-    private int profileIdc() {
-        return config.yuv444 ? STD_VIDEO_H264_PROFILE_IDC_HIGH_444_PREDICTIVE
-            : config.high ? STD_VIDEO_H264_PROFILE_IDC_HIGH : STD_VIDEO_H264_PROFILE_IDC_BASELINE;
-    }
-
     private VkVideoProfileInfoKHR profile(MemoryStack stack) {
         VkVideoEncodeUsageInfoKHR usage = VkVideoEncodeUsageInfoKHR.calloc(stack)
             .sType$Default()
             .videoUsageHints(VK_VIDEO_ENCODE_USAGE_RECORDING_BIT_KHR)
             .videoContentHints(VK_VIDEO_ENCODE_CONTENT_RENDERED_BIT_KHR)
             .tuningMode(VK_VIDEO_ENCODE_TUNING_MODE_LOW_LATENCY_KHR);
-        VkVideoEncodeH264ProfileInfoKHR h264 = VkVideoEncodeH264ProfileInfoKHR.calloc(stack)
-            .sType$Default()
-            .stdProfileIdc(profileIdc())
-            .pNext(usage.address());
         return VkVideoProfileInfoKHR.calloc(stack)
             .sType$Default()
-            .pNext(h264.address())
-            .videoCodecOperation(VK_VIDEO_CODEC_OPERATION_ENCODE_H264_BIT_KHR)
+            .pNext(codec.profile(stack, usage.address()))
+            .videoCodecOperation(config.codec.operation)
             .chromaSubsampling(
                 config.yuv444 ? VK_VIDEO_CHROMA_SUBSAMPLING_444_BIT_KHR : VK_VIDEO_CHROMA_SUBSAMPLING_420_BIT_KHR)
             .lumaBitDepth(VK_VIDEO_COMPONENT_BIT_DEPTH_8_BIT_KHR)
@@ -269,21 +284,27 @@ public final class VideoEncoder {
     }
 
     private void createSession(MemoryStack stack, int family) {
-        VkVideoEncodeH264CapabilitiesKHR h264 = VkVideoEncodeH264CapabilitiesKHR.calloc(stack)
-            .sType$Default();
         VkVideoEncodeCapabilitiesKHR encode = VkVideoEncodeCapabilitiesKHR.calloc(stack)
             .sType$Default()
-            .pNext(h264.address());
+            .pNext(codec.limits(stack));
         VkVideoCapabilitiesKHR caps = VkVideoCapabilitiesKHR.calloc(stack)
             .sType$Default()
             .pNext(encode.address());
-        check(vkGetPhysicalDeviceVideoCapabilitiesKHR(gpu, profile(stack), caps), "read the encoder's limits");
+        int known = vkGetPhysicalDeviceVideoCapabilitiesKHR(gpu, profile(stack), caps);
+        if (known != VK_SUCCESS && config.codec == Codec.H264 && !config.high && !config.yuv444) {
+            // Not every card has Baseline.
+            config.high = true;
+            known = vkGetPhysicalDeviceVideoCapabilitiesKHR(gpu, profile(stack), caps);
+        }
+        if (known != VK_SUCCESS && config.yuv444) throw new IllegalStateException(
+            "This graphics card cannot record 4:4:4 with " + config.codec.label + ". Pick NV12 or another encoder");
+        check(known, "read the encoder's limits");
         if (codedWidth > caps.maxCodedExtent()
             .width() || codedHeight
                 > caps.maxCodedExtent()
                     .height())
             throw new IllegalStateException("The encoder cannot do " + config.width + "x" + config.height);
-        config.qp = Math.max(h264.minQp(), Math.min(h264.maxQp(), config.qp));
+        codec.applyLimits();
         if (encode.maxBitrate() > 0) config.bitrate = Math.min(config.bitrate, encode.maxBitrate());
         config.qualityLevel = Math.max(0, Math.min(config.qualityLevel, encode.maxQualityLevels() - 1));
 
@@ -326,87 +347,25 @@ public final class VideoEncoder {
     }
 
     private byte[] createParameters(MemoryStack stack) {
-        // NVIDIA's driver (621.24) refuses 4:4:4 with CABAC, so full colour uses CAVLC too.
-        boolean cabac = config.high && !config.yuv444;
-        StdVideoH264SequenceParameterSetVui vui = StdVideoH264SequenceParameterSetVui.calloc(stack)
-            .video_format((byte) 5)
-            .colour_primaries((byte) (config.bt601 ? 6 : 1))
-            .transfer_characteristics((byte) (config.bt601 ? 6 : 1))
-            .matrix_coefficients((byte) (config.bt601 ? 6 : 1))
-            .num_units_in_tick(1)
-            .time_scale(config.fps * 2)
-            .max_num_reorder_frames((byte) 0)
-            .max_dec_frame_buffering((byte) 1);
-        vui.flags()
-            .video_signal_type_present_flag(true)
-            .video_full_range_flag(config.fullRange)
-            .color_description_present_flag(true)
-            .timing_info_present_flag(true)
-            .fixed_frame_rate_flag(true)
-            .bitstream_restriction_flag(true);
-        StdVideoH264SequenceParameterSet.Buffer sps = StdVideoH264SequenceParameterSet.calloc(1, stack);
-        StdVideoH264SequenceParameterSet s = sps.get(0);
-        int unit = config.yuv444 ? 1 : 2;
-        s.profile_idc(profileIdc())
-            .level_idc(STD_VIDEO_H264_LEVEL_IDC_5_2)
-            .chroma_format_idc(
-                config.yuv444 ? STD_VIDEO_H264_CHROMA_FORMAT_IDC_444 : STD_VIDEO_H264_CHROMA_FORMAT_IDC_420)
-            .log2_max_frame_num_minus4((byte) 12)
-            .pic_order_cnt_type(STD_VIDEO_H264_POC_TYPE_0)
-            .log2_max_pic_order_cnt_lsb_minus4((byte) 12)
-            .max_num_ref_frames((byte) 1)
-            .pic_width_in_mbs_minus1(codedWidth / 16 - 1)
-            .pic_height_in_map_units_minus1(codedHeight / 16 - 1)
-            .frame_crop_right_offset((codedWidth - config.width) / unit)
-            .frame_crop_bottom_offset((codedHeight - config.height) / unit)
-            .pSequenceParameterSetVui(vui);
-        s.flags()
-            .direct_8x8_inference_flag(true)
-            .frame_mbs_only_flag(true)
-            .frame_cropping_flag(codedWidth != config.width || codedHeight != config.height)
-            .vui_parameters_present_flag(true);
-        StdVideoH264PictureParameterSet.Buffer pps = StdVideoH264PictureParameterSet.calloc(1, stack);
-        pps.get(0)
-            .flags()
-            .entropy_coding_mode_flag(cabac)
-            .transform_8x8_mode_flag(config.high || config.yuv444)
-            .deblocking_filter_control_present_flag(true);
-        VkVideoEncodeH264SessionParametersAddInfoKHR add = VkVideoEncodeH264SessionParametersAddInfoKHR.calloc(stack)
-            .sType$Default()
-            .stdSPSCount(1)
-            .pStdSPSs(sps)
-            .stdPPSCount(1)
-            .pStdPPSs(pps);
         VkVideoEncodeQualityLevelInfoKHR quality = VkVideoEncodeQualityLevelInfoKHR.calloc(stack)
             .sType$Default()
             .qualityLevel(config.qualityLevel);
-        VkVideoEncodeH264SessionParametersCreateInfoKHR h264 = VkVideoEncodeH264SessionParametersCreateInfoKHR
-            .calloc(stack)
-            .sType$Default()
-            .maxStdSPSCount(1)
-            .maxStdPPSCount(1)
-            .pParametersAddInfo(add)
-            .pNext(quality.address());
         LongBuffer p = stack.mallocLong(1);
         check(
             vkCreateVideoSessionParametersKHR(
                 device,
                 VkVideoSessionParametersCreateInfoKHR.calloc(stack)
                     .sType$Default()
-                    .pNext(h264.address())
+                    .pNext(codec.parameters(stack, quality.address()))
                     .videoSession(session),
                 null,
                 p),
             "set up the video format");
         parameters = p.get(0);
 
-        VkVideoEncodeH264SessionParametersGetInfoKHR which = VkVideoEncodeH264SessionParametersGetInfoKHR.calloc(stack)
-            .sType$Default()
-            .writeStdSPS(true)
-            .writeStdPPS(true);
         VkVideoEncodeSessionParametersGetInfoKHR get = VkVideoEncodeSessionParametersGetInfoKHR.calloc(stack)
             .sType$Default()
-            .pNext(which.address())
+            .pNext(codec.headers(stack))
             .videoSessionParameters(parameters);
         PointerBuffer size = stack.mallocPointer(1);
         check(vkGetEncodedVideoSessionParametersKHR(device, get, null, size, null), "read the video header");
@@ -733,15 +692,8 @@ public final class VideoEncoder {
     }
 
     private void reference(MemoryStack stack, VkVideoReferenceSlotInfoKHR out, int slot, int number, boolean key) {
-        StdVideoEncodeH264ReferenceInfo std = StdVideoEncodeH264ReferenceInfo.calloc(stack)
-            .primary_pic_type(key ? STD_VIDEO_H264_PICTURE_TYPE_IDR : STD_VIDEO_H264_PICTURE_TYPE_P)
-            .FrameNum(number & 0xFFFF)
-            .PicOrderCnt(number * 2 & 0xFFFF);
-        VkVideoEncodeH264DpbSlotInfoKHR h264 = VkVideoEncodeH264DpbSlotInfoKHR.calloc(stack)
-            .sType$Default()
-            .pStdReferenceInfo(std);
         out.sType$Default()
-            .pNext(h264.address())
+            .pNext(codec.reference(stack, number, key))
             .slotIndex(slot)
             .pPictureResource(resource(stack, dpbViews[slot]));
     }
@@ -762,21 +714,12 @@ public final class VideoEncoder {
         VkVideoEncodeRateControlLayerInfoKHR.Buffer layer = VkVideoEncodeRateControlLayerInfoKHR.calloc(1, stack);
         layer.get(0)
             .sType$Default()
-            .pNext(
-                VkVideoEncodeH264RateControlLayerInfoKHR.calloc(stack)
-                    .sType$Default()
-                    .address())
+            .pNext(codec.rateLayer(stack))
             .averageBitrate(config.bitrate)
             .maxBitrate(config.rate == Rate.CBR ? config.bitrate : config.bitrate * 3 / 2)
             .frameRateNumerator(config.fps)
             .frameRateDenominator(1);
-        VkVideoEncodeH264RateControlInfoKHR h264 = VkVideoEncodeH264RateControlInfoKHR.calloc(stack)
-            .sType$Default()
-            .flags(VK_VIDEO_ENCODE_H264_RATE_CONTROL_REGULAR_GOP_BIT_KHR)
-            .gopFrameCount(config.keyframeEvery)
-            .idrPeriod(config.keyframeEvery)
-            .temporalLayerCount(1);
-        return rate.pNext(h264.address())
+        return rate.pNext(codec.rate(stack))
             .rateControlMode(
                 config.rate == Rate.CBR ? VK_VIDEO_ENCODE_RATE_CONTROL_MODE_CBR_BIT_KHR
                     : VK_VIDEO_ENCODE_RATE_CONTROL_MODE_VBR_BIT_KHR)
@@ -787,35 +730,9 @@ public final class VideoEncoder {
 
     private VkVideoEncodeInfoKHR encodeInfo(MemoryStack stack, Slot slot, int input, boolean key,
         VkVideoReferenceSlotInfoKHR setup, VkVideoReferenceSlotInfoKHR.Buffer begin, int reference) {
-        StdVideoEncodeH264PictureInfo std = StdVideoEncodeH264PictureInfo.calloc(stack)
-            .idr_pic_id((short) idrId)
-            .primary_pic_type(key ? STD_VIDEO_H264_PICTURE_TYPE_IDR : STD_VIDEO_H264_PICTURE_TYPE_P)
-            .frame_num(sinceKey & 0xFFFF)
-            .PicOrderCnt(sinceKey * 2 & 0xFFFF);
-        std.flags()
-            .IdrPicFlag(key)
-            .is_reference(true);
-        StdVideoEncodeH264ReferenceListsInfo lists = StdVideoEncodeH264ReferenceListsInfo.calloc(stack);
-        for (int i = 0; i < STD_VIDEO_H264_MAX_NUM_LIST_REF; i++) {
-            lists.RefPicList0(i, (byte) 0xFF);
-            lists.RefPicList1(i, (byte) 0xFF);
-        }
-        if (!key) lists.RefPicList0(0, (byte) reference);
-        std.pRefLists(lists);
-        VkVideoEncodeH264NaluSliceInfoKHR.Buffer slice = VkVideoEncodeH264NaluSliceInfoKHR.calloc(1, stack);
-        slice.get(0)
-            .sType$Default()
-            .constantQp(config.rate == Rate.CQP ? config.qp : 0)
-            .pStdSliceHeader(
-                StdVideoEncodeH264SliceHeader.calloc(stack)
-                    .slice_type(key ? STD_VIDEO_H264_SLICE_TYPE_I : STD_VIDEO_H264_SLICE_TYPE_P));
-        VkVideoEncodeH264PictureInfoKHR h264 = VkVideoEncodeH264PictureInfoKHR.calloc(stack)
-            .sType$Default()
-            .pNaluSliceEntries(slice)
-            .pStdPictureInfo(std);
         VkVideoEncodeInfoKHR info = VkVideoEncodeInfoKHR.calloc(stack)
             .sType$Default()
-            .pNext(h264.address())
+            .pNext(codec.picture(stack, sinceKey, key, idrId, sinceKey & 1, reference))
             .dstBuffer(slot.buffer)
             .dstBufferRange(bufferSize)
             .pSetupReferenceSlot(setup);

@@ -86,6 +86,15 @@ public class MeClipseModule extends Module {
 
         tab(
             1,
+            new ChoiceSetting("encoder", "Encoder", 0, "Automatic", "H.264", "H.265", "AV1"),
+            "All of them run on the graphics card. H.264 is the fastest and opens everywhere. H.265 and AV1 make "
+                + "smaller files, but need a newer card and some programs cannot open them.");
+        tab(
+            1,
+            new InfoSetting("encoders", "Your graphics card has", MeClipseModule::encoders),
+            "Automatic picks the first of these. An encoder your card does not have is not used.");
+        tab(
+            1,
             new ChoiceSetting("rate", "Rate control", 0, "CQP", "CBR", "VBR"),
             "CQP: same quality all the time, the file gets as big as it needs. CBR: same bitrate all the time. "
                 + "VBR: the bitrate below on average, more in busy moments.");
@@ -99,7 +108,7 @@ public class MeClipseModule extends Module {
             "Higher is better quality and a bigger file. High framerates need a lot: 200 or more at 600 FPS.");
         tab(
             1,
-            new ChoiceSetting("profile", "Profile", 0, "Baseline", "High"),
+            new ChoiceSetting("profile", "Profile (H.264)", 0, "Baseline", "High"),
             "Baseline is the fastest. High makes smaller files but reaches fewer FPS.");
         tab(
             1,
@@ -348,6 +357,11 @@ public class MeClipseModule extends Module {
     public static String status() {
         Object s = call("status");
         return s == null ? "MeClipse needs ClientM's Vulkan renderer" : (String) s;
+    }
+
+    private static String encoders() {
+        Object s = call("encoders");
+        return s == null ? "Unknown" : (String) s;
     }
 
     private static File folder() {

@@ -34,7 +34,7 @@ public final class MeClipse {
     public static String problem() {
         VulkanDevice d = VulkanGate.device();
         if (!VulkanGate.isEngaged() || d == null) return "MeClipse needs ClientM's Vulkan renderer";
-        if (d.encodeFamily() < 0) return "This graphics card or its driver cannot record from Vulkan";
+        if (d.encoder() == null) return "This graphics card or its driver cannot record from Vulkan";
         return null;
     }
 
@@ -83,6 +83,7 @@ public final class MeClipse {
         s.video.width = Math.max(160, w > 0 ? w : cw) & ~1;
         s.video.height = Math.max(64, h > 0 ? h : ch) & ~1;
         s.video.fps = Math.max(1, number("fps"));
+        s.video.codec = codec(number("encoder"), d.encoder());
         s.video.rate = VideoEncoder.Rate.values()[number("rate")];
         s.video.qp = number("cq");
         s.video.bitrate = number("bitrate") * 1_000_000L;
@@ -103,11 +104,34 @@ public final class MeClipse {
             d.physicalDevice(),
             d.vk(),
             d.queueFamily(),
-            d.encodeFamily(),
+            d.encoder().family,
             VulkanDevice.DEVICE_LOCK,
             s,
             record,
             messages::add);
+    }
+
+    /** The chosen format, or the best one this card has when it was left to us or the card does not have it. */
+    private static VideoEncoder.Codec codec(int choice, VideoEncoder.Support can) {
+        VideoEncoder.Codec best = can.codecs.iterator()
+            .next();
+        if (choice == 0) return best;
+        VideoEncoder.Codec wish = VideoEncoder.Codec.values()[choice - 1];
+        if (can.codecs.contains(wish)) return wish;
+        messages.add("This graphics card cannot encode " + wish.label + ", so " + best.label + " is used");
+        return best;
+    }
+
+    /** For the menus: what this card can encode. */
+    public static String encoders() {
+        String problem = problem();
+        if (problem != null) return problem;
+        StringBuilder all = new StringBuilder();
+        for (VideoEncoder.Codec c : VulkanGate.device()
+            .encoder().codecs)
+            all.append(all.length() == 0 ? "" : ", ")
+                .append(c.label);
+        return all.toString();
     }
 
     private static void stop() {
