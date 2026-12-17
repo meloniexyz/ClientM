@@ -82,6 +82,7 @@ public final class Recorder {
     private VideoEncoder encoder;
     private FrameConverter converter;
     private RecordingDot dot;
+    private ScreenMessage message;
     private PacketRing ring;
     private Sound sound;
     private long nextLook;
@@ -161,9 +162,17 @@ public final class Recorder {
         shots.add(new Shot(input, tag, value));
     }
 
-    /** Draws the red dot on the window only, after the picture was taken. */
+    /** On the screen but not in the video while that is possible, else in the chat. */
+    private void tell(String text) {
+        if (ready && !closing) message.show(text);
+        else say.accept(text);
+    }
+
+    /** Draws the red dot and messages on the window only, after the picture was taken. */
     public void drawDot(VkCommandBuffer cmd, long image, int layout, boolean bgr, int width, int height) {
-        if (ready && !closing && settings.dot && recording != null) dot.draw(cmd, image, layout, bgr, width, height);
+        if (!ready || closing) return;
+        if (settings.dot && recording != null) dot.draw(cmd, image, layout, bgr, width, height);
+        message.draw(cmd, image, layout, bgr, width, height);
     }
 
     // ---------------------------------------------------------------- controls
@@ -185,11 +194,11 @@ public final class Recorder {
 
     public void saveReplay() {
         if (!settings.replay || !ready) {
-            say.accept("The replay buffer is not running");
+            tell("The replay buffer is not running");
             return;
         }
         if (savingReplay) {
-            say.accept("Still saving the last replay");
+            tell("Still saving the last replay");
             return;
         }
         savingReplay = true;
@@ -199,11 +208,12 @@ public final class Recorder {
                 : ring.pinFrom(REPLAY, ring.tag(end - 1) - (long) settings.replaySeconds * settings.video.fps);
         if (from == PacketRing.NONE) {
             savingReplay = false;
-            say.accept("Nothing in the replay buffer yet");
+            tell("Nothing in the replay buffer yet");
             return;
         }
         FileWriter w = new FileWriter("Replay", REPLAY, from);
         w.end = end;
+        tell("Saving the last " + clock((ring.tag(end - 1) - ring.tag(from)) / settings.video.fps) + "...");
         WRITING.incrementAndGet();
         w.start();
     }
@@ -303,6 +313,7 @@ public final class Recorder {
             settings.canvasHeight,
             settings.filter);
         dot = new RecordingDot(gpu, device);
+        message = new ScreenMessage(gpu, device);
         boolean bySize = settings.replayBytes > 0;
         long most = usableMemory();
         // With a set length the size is not known yet; the buffer only fills as far as that length needs.
@@ -470,6 +481,7 @@ public final class Recorder {
             if (outstanding.get() > 0) vkDeviceWaitIdle(device);
             if (converter != null) converter.destroy();
             if (dot != null) dot.destroy();
+            if (message != null) message.destroy();
             if (encoder != null) encoder.destroy();
             if (timeline != 0) vkDestroySemaphore(device, timeline, null);
         }
@@ -548,10 +560,8 @@ public final class Recorder {
                     w.length(),
                     bytes >> 20,
                     behind);
-                say.accept(
-                    "Saved " + file.getName()
-                        + " ("
-                        + clock(w.length() / settings.video.fps)
+                tell(
+                    (pin == REPLAY ? "Clip saved (" : "Recording saved (") + clock(w.length() / settings.video.fps)
                         + ", "
                         + (bytes >> 20)
                         + " MB)"

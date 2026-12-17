@@ -426,6 +426,9 @@ public class ModuleManager {
                         else if (s instanceof IntSetting) ((IntSetting) s).set(
                             st.get(s.id)
                                 .getAsInt());
+                        else if (s instanceof com.clientm.setting.TextSetting)
+                            ((com.clientm.setting.TextSetting) s).value = st.get(s.id)
+                                .getAsString();
                     }
                 }
             }
@@ -450,6 +453,8 @@ public class ModuleManager {
                 for (Setting s : m.settings) {
                     if (s instanceof BoolSetting) st.addProperty(s.id, ((BoolSetting) s).value);
                     else if (s instanceof IntSetting) st.addProperty(s.id, ((IntSetting) s).value);
+                    else if (s instanceof com.clientm.setting.TextSetting)
+                        st.addProperty(s.id, ((com.clientm.setting.TextSetting) s).value);
                 }
                 o.add("settings", st);
             }

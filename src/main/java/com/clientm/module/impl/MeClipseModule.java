@@ -2,6 +2,7 @@ package com.clientm.module.impl;
 
 import java.io.File;
 import java.lang.reflect.Method;
+import java.nio.file.Files;
 import java.util.ArrayList;
 import java.util.HashMap;
 import java.util.IdentityHashMap;
@@ -32,6 +33,7 @@ import com.clientm.setting.IntSetting;
 import com.clientm.setting.KeySetting;
 import com.clientm.setting.NumberSetting;
 import com.clientm.setting.Setting;
+import com.clientm.setting.TextSetting;
 
 /**
  * MeClipse, ClientM's own recorder: its settings, hotkeys and on/off switch. The recording itself is
@@ -56,6 +58,12 @@ public class MeClipseModule extends Module {
     private final KeySetting recordKey, replayKey;
     private final NumberSetting canvasWidth, canvasHeight, outputWidth, outputHeight;
     private final ChoiceSetting canvas, output;
+    private final TextSetting folder;
+    /** The preset that was applied last. */
+    private int applied = -1;
+
+    /** Framerate and CQ level of each preset. */
+    private static final int[][] PRESETS = { null, { 120, 28 }, { 240, 24 }, { 600, 26 }, { 60, 16 } };
 
     /** The settings changed since the recorder last heard of them. */
     private boolean changed = true;
@@ -77,12 +85,23 @@ public class MeClipseModule extends Module {
             "Starts or stops a recording, like the hotkey.");
         tab(
             0,
+            new ChoiceSetting("quick", "Preset", 0, "Custom", "Small files", "Smooth", "High FPS", "Best quality"),
+            "Sets framerate and quality. Small files: 120 FPS, CQ 28. Smooth: 240 FPS, CQ 24. High FPS: 600 FPS, "
+                + "CQ 26. Best quality: 60 FPS, CQ 16. Custom: your own.");
+        tab(
+            0,
             new BoolSetting("dot", "Red dot while recording", true),
             "A small red dot in the corner of your screen. It is not in the video.");
         tab(
             0,
-            new ActionSetting("folder", "Saved in Videos\\MeClipse", "Open folder", MeClipseModule::open),
-            "Opens the folder with your recordings and replays.");
+            new InfoSetting("savedIn", "Saved in", () -> shortPath(folder().getPath())),
+            "The folder for recordings and replays.");
+        tab(0, new ActionSetting("folder", "Open that folder", "Open", MeClipseModule::open), "Shows your videos.");
+        tab(
+            0,
+            new ActionSetting("chooseFolder", "Use another folder", "Choose", MeClipseModule::chooseFolder),
+            "Opens a window to pick a folder, for example on a faster or bigger disk. Cancel keeps the old one.");
+        folder = add(new TextSetting("folderPath", "Folder", ""));
 
         tab(
             1,
@@ -100,8 +119,9 @@ public class MeClipseModule extends Module {
                 + "VBR: the bitrate below on average, more in busy moments.");
         tab(
             1,
-            new IntSetting("cq", "CQ level (CQP)", 20, 0, 51),
-            "Lower is better quality and a bigger file. 16 to 23 is the useful range.");
+            new IntSetting("cq", "CQ level (CQP)", 26, 0, 51),
+            "Lower is better quality and a bigger file. 16 to 28 is the useful range; high framerates need a fast disk "
+                + "below 24.");
         tab(
             1,
             new NumberSetting("bitrate", "Bitrate (CBR, VBR)", 200, 1, 800, "Mbps"),
@@ -287,8 +307,10 @@ public class MeClipseModule extends Module {
             if (NumberSetting.typing != null) finishTyping();
             waitingForKey = null;
         }
+        usePicked();
         if (changed) {
             changed = false;
+            presets();
             send();
         }
         // The key's state is looked at as well: in inventories the game does not pass keys on to key bindings.
@@ -333,6 +355,29 @@ public class MeClipseModule extends Module {
         int code = k.key.getKeyCode();
         if (code == 0) return false;
         return code < 0 ? Mouse.isButtonDown(code + 100) : Keyboard.isKeyDown(code);
+    }
+
+    private IntSetting number(String id) {
+        for (Setting s : settings) if (s.id.equals(id)) return (IntSetting) s;
+        throw new IllegalArgumentException(id);
+    }
+
+    /** Applies a preset that was just picked, and shows "Custom" once something differs from it. */
+    private void presets() {
+        IntSetting quick = number("quick"), fps = number("fps"), cq = number("cq"), rate = number("rate");
+        if (applied >= 0 && quick.value != applied && quick.value > 0) {
+            int[] p = PRESETS[quick.value];
+            fps.set(p[0]);
+            cq.set(p[1]);
+            rate.set(0);
+            number("preset").set(0);
+            number("profile").set(0);
+            ClientM.modules.save();
+        }
+        quick.set(0);
+        for (int i = 1; i < PRESETS.length; i++)
+            if (rate.value == 0 && fps.value == PRESETS[i][0] && cq.value == PRESETS[i][1]) quick.set(i);
+        applied = quick.value;
     }
 
     private void send() {
@@ -399,7 +444,58 @@ public class MeClipseModule extends Module {
         return s == null ? "Unknown" : (String) s;
     }
 
+    private static String shortPath(String path) {
+        return path.length() <= 34 ? path : path.substring(0, 3) + "..." + path.substring(path.length() - 28);
+    }
+
+    private static volatile boolean choosing;
+
+    private static void chooseFolder() {
+        if (choosing) return;
+        choosing = true;
+        Thread t = new Thread(() -> {
+            try {
+                javax.swing.UIManager.setLookAndFeel(javax.swing.UIManager.getSystemLookAndFeelClassName());
+                javax.swing.JFileChooser c = new javax.swing.JFileChooser(folder());
+                c.setDialogTitle("MeClipse: where to save videos");
+                c.setFileSelectionMode(javax.swing.JFileChooser.DIRECTORIES_ONLY);
+                javax.swing.JFrame owner = new javax.swing.JFrame();
+                owner.setUndecorated(true);
+                owner.setAlwaysOnTop(true);
+                owner.setLocationRelativeTo(null);
+                owner.setVisible(true);
+                int answer = c.showOpenDialog(owner);
+                owner.dispose();
+                if (answer == javax.swing.JFileChooser.APPROVE_OPTION) picked = c.getSelectedFile();
+            } catch (Throwable e) {
+                ClientM.LOG.warn("Could not ask for a folder", e);
+            } finally {
+                choosing = false;
+            }
+        }, "ClientM folder");
+        t.setDaemon(true);
+        t.start();
+    }
+
+    /** The folder that was just chosen, for the next tick. */
+    private static volatile File picked;
+
+    private void usePicked() {
+        File f = picked;
+        if (f == null) return;
+        picked = null;
+        if (!f.isDirectory() || !Files.isWritable(f.toPath())) {
+            ModuleManager.chat("MeClipse: cannot save into " + f);
+            return;
+        }
+        folder.value = f.getPath();
+        changed = true;
+        ClientM.modules.save();
+    }
+
     private static File folder() {
+        MeClipseModule m = instance;
+        if (m != null && m.folder != null && !m.folder.value.isEmpty()) return new File(m.folder.value);
         return new File(System.getProperty("user.home"), "Videos" + File.separator + "MeClipse");
     }
 
