@@ -73,6 +73,7 @@ function render() {
     : st.accounts.length > 1
       ? 'Switch account (' + st.accounts.length + ')'
       : 'Accounts';
+  $('firstImport').hidden = !!st.account;
   renderAccounts();
   $('ver').textContent = 'Launcher ' + st.version;
   $('playBtn').disabled = busy || st.running || !st.account;
@@ -84,7 +85,7 @@ function render() {
     .forEach((c) => c.classList.toggle('on', c.dataset.renderer === st.renderer));
   renderVersion();
   if (!busy && !st.running && !$('status').classList.contains('err')) {
-    status(!st.clientIdSet ? 'Add your Azure client ID in Settings to enable sign-in.' : !st.account ? 'Sign in to play.' : '');
+    status(!st.clientIdSet ? 'Import accounts, or add your Azure client ID in Settings to sign in.' : !st.account ? 'Sign in or import accounts to play.' : '');
   }
 }
 
@@ -213,14 +214,21 @@ $('accExport').onclick = () => {
   openPassword('export');
 };
 
-$('accImport').onclick = async () => {
+async function importAccounts() {
   try {
     const r = await api.pickImport();
-    if (r.picked) openPassword('import', r.name);
+    if (!r.picked) return;
+    cancelSignIn();
+    openPassword('import', r.name);
   } catch (e) {
+    cancelSignIn();
     status(message(e), true);
   }
-};
+}
+$('accImport').onclick = importAccounts;
+// Also under the sign-in button and in the sign-in dialog, so a file can be imported before any account was signed in.
+$('loginImport').onclick = importAccounts;
+$('firstImport').onclick = importAccounts;
 
 $('pwCancel').onclick = closePassword;
 $('pw2').onkeydown = $('pw1').onkeydown = (ev) => {
@@ -251,25 +259,36 @@ $('pwOk').onclick = async () => {
   }
 };
 
+// Counts sign-ins, so one that was cancelled (it ends a few seconds later) no longer changes anything.
+let signInId = 0;
+
+function cancelSignIn() {
+  if (!$('loginDlg').classList.contains('show')) return;
+  signInId++;
+  api.cancelLogin();
+  $('loginDlg').classList.remove('show');
+}
+
 async function signIn() {
   if (!st.clientIdSet) return $('settingsBtn').onclick();
   $('loginCode').textContent = '········';
   loginUrl = null;
+  const id = ++signInId;
   $('loginDlg').classList.add('show');
   try {
-    st = await api.login();
+    const now = await api.login();
+    if (id !== signInId) return;
+    st = now;
     status('');
   } catch (e) {
+    if (id !== signInId) return;
     status(message(e), true);
   }
   $('loginDlg').classList.remove('show');
   render();
 }
 $('loginOpen').onclick = () => loginUrl && api.openUrl(loginUrl);
-$('loginCancel').onclick = () => {
-  api.cancelLogin();
-  $('loginDlg').classList.remove('show');
-};
+$('loginCancel').onclick = cancelSignIn;
 api.on('login-code', (d) => {
   $('loginCode').textContent = d.code;
   loginUrl = d.url;

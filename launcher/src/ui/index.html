@@ -153,6 +153,7 @@
         <div><b id="accName">Not signed in</b></div>
       </div>
       <button class="link" id="accBtn">Sign in with Microsoft</button>
+        <button class="link" id="firstImport" title="Use accounts from a ClientM account file instead of signing in" hidden>Import accounts</button>
     </div>
     <div class="sp"></div>
     <button class="ghost" id="folderBtn">Open game folder</button>
@@ -215,6 +216,8 @@
       <p>Open the Microsoft page and type this code. It opens in its own window with no saved sign-in, so you can use any account, and closes once you're signed in. Your password only goes to Microsoft's page.</p>
       <div class="code" id="loginCode">········</div>
       <div class="rowbtn">
+        <button class="ghost" id="loginImport" title="Use accounts from a ClientM account file instead of signing in">Import</button>
+        <span style="flex:1"></span>
         <button class="ghost" id="loginCancel">Cancel</button>
         <button class="primary" id="loginOpen">Open Microsoft page</button>
       </div>

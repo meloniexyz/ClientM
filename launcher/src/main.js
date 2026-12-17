@@ -370,7 +370,9 @@ ipcMain.handle('export-accounts', async (e, password, uuids) => {
   const salt = crypto.randomBytes(16);
   const iv = crypto.randomBytes(12);
   const cipher = crypto.createCipheriv('aes-256-gcm', passwordKey(password, salt), iv);
+  // The sign-ins only work with the client ID they were made with, so it goes along for a PC that has none yet.
   const plain = JSON.stringify({
+    azureClientId: readSettings().azureClientId,
     list: chosen.map((a) => ({ name: a.name, uuid: a.uuid, refreshToken: a.refreshToken })),
   });
   const data = Buffer.concat([cipher.update(plain, 'utf8'), cipher.final()]);
@@ -414,7 +416,7 @@ ipcMain.handle('import-accounts-pick', async () => {
 ipcMain.handle('import-accounts', (e, password) => {
   const f = pendingImport;
   if (!f) throw new Error('Pick an account file first.');
-  let list;
+  let list, clientId;
   try {
     const decipher = crypto.createDecipheriv(
       'aes-256-gcm',
@@ -423,7 +425,7 @@ ipcMain.handle('import-accounts', (e, password) => {
     );
     decipher.setAuthTag(Buffer.from(f.tag, 'base64'));
     const plain = Buffer.concat([decipher.update(Buffer.from(f.data, 'base64')), decipher.final()]).toString('utf8');
-    list = JSON.parse(plain).list;
+    ({ list, azureClientId: clientId } = JSON.parse(plain));
   } catch (err) {
     throw new Error('Wrong password, or the file is damaged.');
   }
@@ -436,6 +438,11 @@ ipcMain.handle('import-accounts', (e, password) => {
       a.refreshToken.length > 0,
   );
   if (!valid.length) throw new Error('The file has no accounts in it.');
+  const s = readSettings();
+  if (!s.azureClientId && /^[0-9a-f-]{36}$/i.test(String(clientId))) {
+    s.azureClientId = clientId;
+    writeSettings(s);
+  }
   const hadActive = !!readAccounts().active;
   valid.forEach((a, i) =>
     saveAccount({ name: a.name, uuid: a.uuid.toLowerCase(), refreshToken: a.refreshToken }, !hadActive && i === 0),
