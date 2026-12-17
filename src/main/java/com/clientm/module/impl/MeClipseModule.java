@@ -194,12 +194,34 @@ public class MeClipseModule extends Module {
             "4:4:4 keeps every pixel's full color, but reaches fewer FPS, and some players and editors cannot open it.");
         tab(
             3,
-            new ChoiceSetting("space", "Color space", 0, "Rec. 709", "Rec. 601"),
-            "Rec. 709 is the right one for HD video.");
+            new ChoiceSetting("space", "Color space", 0, "Rec. 709", "Rec. 601", "sRGB"),
+            "Rec. 709 is the right one for HD video. sRGB stores the same colors, only marked differently, which some "
+                + "players show slightly darker or lighter.");
         tab(
             3,
             new ChoiceSetting("range", "Color range", 0, "Limited", "Full"),
             "Limited looks right everywhere. Full has slightly finer shades, but some players show it too dark.");
+        tab(
+            3,
+            new IntSetting("gamma", "Gamma", 0, -100, 100),
+            "Only changes the video, not your game; 0 is the game's own picture, and 100 is 1.00 in OBS. Lower makes "
+                + "the middle shades darker, which helps against a whitish look.");
+        tab(
+            3,
+            new IntSetting("contrast", "Contrast", 0, -100, 100),
+            "Only the video. Higher makes dark parts darker and bright parts brighter.");
+        tab(
+            3,
+            new IntSetting("brightness", "Brightness", 0, -100, 100),
+            "Only the video. Lower makes everything darker, also black and white.");
+        tab(
+            3,
+            new IntSetting("saturation", "Saturation", 0, -100, 200),
+            "Only the video. Higher makes the colors stronger; -100 is black and white.");
+        tab(
+            3,
+            new IntSetting("hue", "Hue shift", 0, -180, 180),
+            "Only the video. Turns every color into another one; normally 0.");
 
         tab(
             4,

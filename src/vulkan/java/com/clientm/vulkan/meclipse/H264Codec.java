@@ -77,7 +77,7 @@ final class H264Codec extends VideoCodec {
         StdVideoH264SequenceParameterSetVui vui = StdVideoH264SequenceParameterSetVui.calloc(stack)
             .video_format((byte) 5)
             .colour_primaries((byte) (config.bt601 ? 6 : 1))
-            .transfer_characteristics((byte) (config.bt601 ? 6 : 1))
+            .transfer_characteristics((byte) config.transfer())
             .matrix_coefficients((byte) (config.bt601 ? 6 : 1))
             .num_units_in_tick(1)
             .time_scale(config.fps * 2)

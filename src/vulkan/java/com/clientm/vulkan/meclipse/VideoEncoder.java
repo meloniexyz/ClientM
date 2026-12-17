@@ -127,6 +127,16 @@ public final class VideoEncoder extends PictureEncoder {
         public boolean yuv444;
         public boolean fullRange;
         public boolean bt601;
+        /** Rec. 709 colours marked with the sRGB curve, which is what a game's picture has; as OBS's sRGB. */
+        public boolean srgb;
+        /** As in OBS's colour correction, in hundredths (hue in degrees); 0 changes nothing. */
+        public int gamma, contrast, brightness, saturation, hue;
+
+        /** The number video files use for the transfer curve. */
+        int transfer() {
+            return bt601 ? 6 : srgb ? 13 : 1;
+        }
+
         public int keyframeEvery = 250;
         /** 0 is the fastest; the driver says how many there are. */
         public int qualityLevel;

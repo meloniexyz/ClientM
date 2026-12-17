@@ -112,7 +112,7 @@ final class H265Codec extends VideoCodec {
         StdVideoH265SequenceParameterSetVui vui = StdVideoH265SequenceParameterSetVui.calloc(stack)
             .video_format((byte) 5)
             .colour_primaries(color)
-            .transfer_characteristics(color)
+            .transfer_characteristics((byte) config.transfer())
             .matrix_coeffs(color)
             .vui_num_units_in_tick(1)
             .vui_time_scale(config.fps);

@@ -603,7 +603,7 @@ final class Mp4Writer implements Closeable {
         int primaries = config.bt601 ? 6 : 1;
         Box colr = new Box("colr").text("nclx")
             .i16(primaries)
-            .i16(primaries)
+            .i16(config.transfer())
             .i16(primaries)
             .i8(config.fullRange ? 0x80 : 0);
         return new Box(entry()).zeros(6)

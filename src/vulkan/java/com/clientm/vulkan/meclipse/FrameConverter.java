@@ -43,7 +43,14 @@ final class FrameConverter {
         + "layout(std430, binding = 1) writeonly buffer Out { uint o[]; };\n"
         + "layout(push_constant) uniform P {\n"
         // Where the game's picture lies in the output, in output pixels (x, y, w, h).
-        + "  vec4 rect; ivec2 coded; ivec2 size; int flip; int yuv444; int full; int bt601; int taps; int nearest; };\n"
+        + "  vec4 rect; ivec2 coded; ivec2 size; int flip; int yuv444; int full; int bt601; int taps; int nearest;\n"
+        // Colour correction: a curve, then a matrix with an offset in w. No curve (0) means none of it.
+        + "  float curve; float unused; vec4 red; vec4 green; vec4 blue; };\n"
+        + "vec3 grade(vec3 c) {\n"
+        + "  if (curve == 0) return c;\n"
+        + "  vec4 p = vec4(pow(c, vec3(curve)), 1);\n"
+        + "  return clamp(vec3(dot(red, p), dot(green, p), dot(blue, p)), 0.0, 1.0);\n"
+        + "}\n"
         + "vec3 rgb(ivec2 p) {\n"
         + "  vec2 at = (vec2(min(p, size - 1)) - rect.xy) / rect.zw;\n"
         + "  vec2 px = 1.0 / rect.zw;\n"
@@ -52,7 +59,7 @@ final class FrameConverter {
         + "  ivec2 ts = textureSize(src, 0);\n"
         + "  if (nearest != 0) {\n"
         + "    if (flip != 0) mid.y = 1.0 - mid.y;\n"
-        + "    return texelFetch(src, clamp(ivec2(mid * ts), ivec2(0), ts - 1), 0).rgb;\n"
+        + "    return grade(texelFetch(src, clamp(ivec2(mid * ts), ivec2(0), ts - 1), 0).rgb);\n"
         + "  }\n"
         + "  vec3 c = vec3(0);\n"
         + "  for (int y = 0; y < taps; y++) for (int x = 0; x < taps; x++) {\n"
@@ -60,7 +67,7 @@ final class FrameConverter {
         + "    if (flip != 0) t.y = 1.0 - t.y;\n"
         + "    c += textureLod(src, t, 0).rgb;\n"
         + "  }\n"
-        + "  return c / float(taps * taps);\n"
+        + "  return grade(c / float(taps * taps));\n"
         + "}\n"
         + "float luma(vec3 c) { return dot(c, bt601 != 0 ? vec3(0.299, 0.587, 0.114) : vec3(0.2126, 0.7152, 0.0722)); }\n"
         + "uint y8(vec3 c) { float y = luma(c); return uint((full != 0 ? y * 255.0 : 16.0 + y * 219.0) + 0.5); }\n"
@@ -89,7 +96,7 @@ final class FrameConverter {
         + "  if (yuv444 == 0) o[chroma + (b.y / 2 * coded.x + b.x) / 4] =\n"
         + "    uv8((c[0] + c[1] + c[4] + c[5]) * 0.25) | uv8((c[2] + c[3] + c[6] + c[7]) * 0.25) << 16;\n"
         + "}\n";
-    private static final int PUSH = 56;
+    private static final int PUSH = 112;
 
     private final VkDevice device;
     private final PictureEncoder encoder;
@@ -97,6 +104,7 @@ final class FrameConverter {
     private final int canvasWidth, canvasHeight;
     /** 0: smooth, 1: area (best when shrinking), 2: sharp pixels. */
     private final int filter;
+    private final float[] grade;
     private long setLayout, layout, pipeline, sampler, buffer, memory;
     private final long bufferSize;
 
@@ -109,6 +117,7 @@ final class FrameConverter {
         this.canvasWidth = canvasWidth;
         this.canvasHeight = canvasHeight;
         this.filter = filter;
+        grade = grade(config);
         long pixels = (long) encoder.codedWidth() * encoder.codedHeight();
         bufferSize = config.yuv444 ? pixels * 3 : pixels * 3 / 2;
         boolean done = false;
@@ -328,9 +337,35 @@ final class FrameConverter {
             .putInt(c.fullRange ? 1 : 0)
             .putInt(c.bt601 ? 1 : 0)
             .putInt(taps)
-            .putInt(filter == 2 ? 1 : 0)
-            .flip();
+            .putInt(filter == 2 ? 1 : 0);
+        for (float f : grade) b.putFloat(f);
+        b.flip();
         return b;
+    }
+
+    /** OBS's colour correction: the curve, a gap, then the rows for red, green and blue. All 0 when it is not used. */
+    static float[] grade(VideoEncoder.Config c) {
+        float[] all = new float[14];
+        if (c.gamma == 0 && c.contrast == 0 && c.brightness == 0 && c.saturation == 0 && c.hue == 0) return all;
+        double gamma = c.gamma / 100.0, contrast = c.contrast / 100.0, saturation = 1 + c.saturation / 100.0;
+        all[0] = (float) (gamma < 0 ? 1 - gamma : 1 / (1 + gamma));
+        contrast = contrast < 0 ? 1 / (1 - contrast) : 1 + contrast;
+        double cos = Math.cos(Math.toRadians(c.hue)), sin = Math.sin(Math.toRadians(c.hue)) / Math.sqrt(3);
+        double third = (1 - cos) / 3;
+        double[][] hue = { { cos + third, third - sin, third + sin }, { third + sin, cos + third, third - sin },
+            { third - sin, third + sin, cos + third } };
+        double[] grey = { 0.299, 0.587, 0.114 };
+        for (int row = 0; row < 3; row++) {
+            for (int from = 0; from < 3; from++) {
+                // First the saturation, then the hue; both keep greys as they are.
+                double v = 0;
+                for (int k = 0; k < 3; k++)
+                    v += hue[row][k] * ((k == from ? saturation : 0) + (1 - saturation) * grey[from]);
+                all[2 + row * 4 + from] = (float) (v * contrast);
+            }
+            all[2 + row * 4 + 3] = (float) ((1 - contrast) / 2 + c.brightness / 100.0);
+        }
+        return all;
     }
 
     private static void barrier(MemoryStack stack, VkCommandBuffer cmd, int fromStage, int fromAccess, int toStage,

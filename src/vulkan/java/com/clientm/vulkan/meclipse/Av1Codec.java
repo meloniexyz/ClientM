@@ -76,7 +76,7 @@ final class Av1Codec extends VideoCodec {
             .subsampling_x(half)
             .subsampling_y(half)
             .color_primaries(color)
-            .transfer_characteristics(color)
+            .transfer_characteristics(config.transfer())
             .matrix_coefficients(color);
         colors.flags()
             .color_range(config.fullRange)

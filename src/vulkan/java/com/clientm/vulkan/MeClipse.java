@@ -98,7 +98,13 @@ public final class MeClipse {
         s.video.keyframeEvery = Math.max(1, number("keyframes")) * s.video.fps;
         s.video.yuv444 = number("format") == 1;
         s.video.bt601 = number("space") == 1;
+        s.video.srgb = number("space") == 2;
         s.video.fullRange = number("range") == 1;
+        s.video.gamma = number("gamma");
+        s.video.contrast = number("contrast");
+        s.video.brightness = number("brightness");
+        s.video.saturation = number("saturation");
+        s.video.hue = number("hue");
         s.filter = number("filter");
         s.replay = flag("replay");
         s.replaySeconds = number("replaySeconds");
