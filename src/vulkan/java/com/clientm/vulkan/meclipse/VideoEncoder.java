@@ -16,6 +16,7 @@ import java.util.ArrayDeque;
 import org.lwjgl.PointerBuffer;
 import org.lwjgl.system.MemoryStack;
 import org.lwjgl.system.MemoryUtil;
+import org.lwjgl.vulkan.KHRVideoDecodeQueue;
 import org.lwjgl.vulkan.VkBindVideoSessionMemoryInfoKHR;
 import org.lwjgl.vulkan.VkBufferCreateInfo;
 import org.lwjgl.vulkan.VkBufferImageCopy;
@@ -94,6 +95,8 @@ public final class VideoEncoder extends PictureEncoder {
     public static final class Support {
 
         public int family;
+        /** The queue family that only copies, beside the game's drawing, or -1. */
+        public int copyFamily = -1;
         public final java.util.EnumSet<Codec> codecs = java.util.EnumSet.noneOf(Codec.class);
 
         public String[] extensions() {
@@ -231,6 +234,15 @@ public final class VideoEncoder extends PictureEncoder {
                 for (Codec c : Codec.values()) if (has.contains(c.extension) && (video.get(i)
                     .videoCodecOperations() & c.operation) != 0) s.codecs.add(c);
                 if (s.codecs.size() > (best == null ? 0 : best.codecs.size())) best = s;
+            }
+            int others = VK_QUEUE_GRAPHICS_BIT | VK_QUEUE_COMPUTE_BIT
+                | KHRVideoDecodeQueue.VK_QUEUE_VIDEO_DECODE_BIT_KHR
+                | VK_QUEUE_VIDEO_ENCODE_BIT_KHR;
+            for (int i = 0; i < n.get(0) && best != null && best.copyFamily < 0; i++) {
+                int flags = props.get(i)
+                    .queueFamilyProperties()
+                    .queueFlags();
+                if ((flags & VK_QUEUE_TRANSFER_BIT) != 0 && (flags & others) == 0) best.copyFamily = i;
             }
             return best;
         }

@@ -246,7 +246,7 @@ public class MeClipseModule extends Module {
             "Always keeps the last moments in memory, so a key saves what just happened.");
         tab(
             5,
-            new ChoiceSetting("replayLimit", "Limit by", 1, "Length", "Size"),
+            new ChoiceSetting("replayLimit", "Limit by", 0, "Length", "Size"),
             "Length: a replay covers the seconds below, however big it gets. Size: it covers as much as fits in the "
                 + "size below.");
         tab(

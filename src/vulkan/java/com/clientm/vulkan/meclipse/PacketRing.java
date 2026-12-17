@@ -7,7 +7,8 @@ import org.lwjgl.system.MemoryUtil;
 import me.eigenraven.lwjgl3ify.api.Lwjgl3Aware;
 
 /**
- * Encoded pictures in one block of memory outside the Java heap. New pictures push out the oldest, which makes it the
+ * Encoded pictures, on the graphics card or in one block of memory outside the Java heap. New pictures push out the
+ * oldest, which makes it the
  * replay buffer; a running recording is written from it too, so a slow moment of the disk does not stop the encoder.
  *
  * Pictures are numbered from 0. Whoever writes pictures to a file pins the first one it still needs; pinned pictures
@@ -19,10 +20,22 @@ final class PacketRing {
     static final long NONE = Long.MAX_VALUE;
 
     /** The memory is handed out in pieces of this size, in any order; a picture is always in one piece. */
-    private static final int CHUNK = 16 << 20;
+    static final int CHUNK = 16 << 20;
+    /** Chunks in the PC's memory when the rest is on the card: the one being filled, and those being copied over. */
+    private static final int TRANSFERS = 4;
 
     private final long base;
-    private final int chunks;
+    private int chunks;
+    /** Null when everything is in the PC's memory. */
+    private final CardMemory card;
+    /** How many chunks there is memory for; on the card it grows as far as it is needed. */
+    private int there;
+    private final CardMemory.Transfer[] transfers = new CardMemory.Transfer[TRANSFERS];
+    /** The chunk each transfer holds, or -1, and the transfer of the chunk being filled. */
+    private final int[] holds = new int[TRANSFERS];
+    private int filling;
+    /** How often each chunk was started over. */
+    private final int[] uses;
     private final java.util.BitSet free = new java.util.BitSet();
     private final int[] pictures;
     /** The chunk being filled, and how far. */
@@ -40,23 +53,73 @@ final class PacketRing {
     /**
      * @param startCodes whether pictures come as units with start codes (not AV1)
      * @param slices     whether a picture can be in several units, so that all of it has to be searched
+     * @param card       where to keep the pictures, or null for the PC's memory
+     * @param now        whether to take all of the card's memory at once, as all of it will be needed
      */
-    PacketRing(long capacity, int maxPictures, boolean startCodes, boolean slices) {
+    PacketRing(long capacity, int maxPictures, boolean startCodes, boolean slices, CardMemory card, boolean now) {
         this.slices = slices;
         this.startCodes = startCodes;
         chunks = (int) Math.max(4, capacity / CHUNK);
         capacity = (long) chunks * CHUNK;
+        this.card = card;
+        if (card != null) chunks = (chunks + CardMemory.BLOCK - 1) / CardMemory.BLOCK * CardMemory.BLOCK;
         pictures = new int[chunks];
-        free.set(0, chunks);
-        base = MemoryUtil.nmemAlloc(capacity);
-        if (base == 0)
-            throw new IllegalStateException("Not enough free memory for a " + (capacity >> 20) + " MB buffer");
+        uses = new int[chunks];
+        java.util.Arrays.fill(holds, -1);
+        if (card == null) {
+            free.set(0, there = chunks);
+            base = MemoryUtil.nmemAlloc(capacity);
+            if (base == 0)
+                throw new IllegalStateException("Not enough free memory for a " + (capacity >> 20) + " MB buffer");
+        } else {
+            base = 0;
+            try {
+                for (int i = 0; i < TRANSFERS; i++) transfers[i] = card.new Transfer();
+                if (!grow()) throw new IllegalStateException("Not enough free memory on the graphics card");
+                while (now && there < chunks && grow());
+            } catch (RuntimeException e) {
+                free();
+                throw e;
+            }
+        }
         int n = Integer.highestOneBit(Math.max(1024, Math.min(1 << 20, maxPictures)) * 2 - 1);
         mask = n - 1;
         position = new long[n];
         tags = new long[n];
         sizes = new int[n];
         keys = new boolean[n];
+    }
+
+    /** Gets more memory on the card; when there is no more, the buffer stays as big as it is. */
+    private boolean grow() {
+        if (there == chunks) return false;
+        if (!card.grow()) {
+            if (there > 0) chunks = there;
+            return false;
+        }
+        free.set(there, there += CardMemory.BLOCK);
+        return true;
+    }
+
+    /** Sends the full chunk to the card and picks a transfer for the new one. */
+    private void exchange(int old, int fresh) {
+        if (old >= 0) transfers[filling].start(true, old, pictures[old] == 0 ? 0 : filled);
+        int next = -1;
+        for (int i = 0; i < TRANSFERS && next < 0; i++)
+            if (holds[i] < 0 || i != filling && transfers[i].done()) next = i;
+        if (next < 0) {
+            // All on their way: the one after the last is the oldest.
+            next = (filling + 1) % TRANSFERS;
+            transfers[next].finish();
+        }
+        holds[next] = fresh;
+        filling = next;
+    }
+
+    /** The transfer that still holds a chunk, or null when it is only on the card. */
+    private CardMemory.Transfer holding(int chunk) {
+        for (int i = 0; i < TRANSFERS; i++) if (holds[i] == chunk) return transfers[i];
+        return null;
     }
 
     /**
@@ -74,18 +137,22 @@ final class PacketRing {
         while (first < next && first < pinned && (tags[(int) (first & mask)] < oldest || next - first > mask)) drop();
         if (next - first > mask) return false;
         if (current < 0 || filled + room > CHUNK) {
+            if (free.isEmpty() && card != null) grow();
             while (free.isEmpty() && first < next && first < pinned) drop();
             if (free.isEmpty()) return false;
             int old = current;
             // The lowest one, so memory is only touched as far as it is needed.
             current = free.nextSetBit(0);
             free.clear(current);
+            uses[current]++;
+            if (card != null) exchange(old, current);
             filled = 0;
             if (old >= 0 && pictures[old] == 0) free.set(old);
         }
         int i = (int) (next & mask);
         position[i] = (long) current * CHUNK + filled;
-        sizes[i] = startCodes ? store(data, base + position[i], slices) : copy(data, base + position[i]);
+        long to = card == null ? base + position[i] : transfers[filling].address + filled;
+        sizes[i] = startCodes ? store(data, to, slices) : copy(data, to);
         tags[i] = tag;
         keys[i] = key;
         filled += sizes[i];
@@ -196,9 +263,9 @@ final class PacketRing {
         return found;
     }
 
-    /** Less than a quarter is left for new pictures. */
+    /** Less than half is left for new pictures, so a replay being written has to hurry. */
     synchronized boolean nearlyFull() {
-        return free.cardinality() < chunks / 4;
+        return free.cardinality() + chunks - there < chunks / 2;
     }
 
     synchronized boolean key(long number) {
@@ -213,10 +280,60 @@ final class PacketRing {
         return tags[(int) (number & mask)];
     }
 
-    /** A pinned picture's bytes. */
-    synchronized ByteBuffer data(long number) {
-        int i = (int) (number & mask);
-        return MemoryUtil.memByteBuffer(base + position[i], sizes[i]);
+    synchronized long capacity() {
+        return (long) chunks * CHUNK;
+    }
+
+    boolean onCard() {
+        return card != null;
+    }
+
+    /** Gives one thread the pictures it has pinned, best in their order. */
+    @Lwjgl3Aware
+    final class Reader implements java.io.Closeable {
+
+        private CardMemory.Transfer from;
+        private int chunk = -1, use;
+        private long copy, copySize;
+
+        /** A pinned picture's bytes, valid until the next call. */
+        ByteBuffer data(long number) {
+            int c, at, size;
+            synchronized (PacketRing.this) {
+                int i = (int) (number & mask);
+                size = sizes[i];
+                if (card == null) return MemoryUtil.memByteBuffer(base + position[i], size);
+                c = (int) (position[i] / CHUNK);
+                at = (int) (position[i] % CHUNK);
+                CardMemory.Transfer t = holding(c);
+                if (t != null) {
+                    // Copied, as the transfer is used for other pictures at any time.
+                    if (copySize < size) {
+                        MemoryUtil.nmemFree(copy);
+                        copy = MemoryUtil.nmemAlloc(copySize = Math.max(1 << 20, size * 2L));
+                        if (copy == 0) throw new IllegalStateException("Not enough free memory");
+                    }
+                    MemoryUtil.memCopy(t.address + at, copy, size);
+                    return MemoryUtil.memByteBuffer(copy, size);
+                }
+                if (c == chunk && uses[c] == use) return MemoryUtil.memByteBuffer(from.address + at, size);
+                chunk = c;
+                use = uses[c];
+            }
+            // Pinned, so nothing new is written there meanwhile.
+            if (from == null) from = card.new Transfer();
+            from.start(false, c, CHUNK);
+            from.finish();
+            return MemoryUtil.memByteBuffer(from.address + at, size);
+        }
+
+        @Override
+        public void close() {
+            if (from != null) from.destroy();
+            from = null;
+            MemoryUtil.nmemFree(copy);
+            copy = copySize = 0;
+        }
     }
 
     /** The time of the oldest picture, or -1. */
@@ -258,6 +375,8 @@ final class PacketRing {
     }
 
     void free() {
+        for (CardMemory.Transfer t : transfers) if (t != null) t.destroy();
+        if (card != null) card.destroy();
         MemoryUtil.nmemFree(base);
     }
 }

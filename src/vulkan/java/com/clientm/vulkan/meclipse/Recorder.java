@@ -81,7 +81,7 @@ public final class Recorder {
     public final Settings settings;
     private final VkPhysicalDevice gpu;
     private final VkDevice device;
-    private final int gameFamily, encodeFamily;
+    private final int gameFamily, encodeFamily, copyFamily;
     /** Held while using the encoder's queue, and by the game while it waits for the whole device. */
     private final Object deviceLock;
     private final Consumer<String> say;
@@ -105,18 +105,18 @@ public final class Recorder {
     private volatile boolean keyWanted, startWanted;
     private volatile FileWriter recording;
     private volatile boolean savingReplay;
-    private volatile long bufferSize;
     private long measuredAt;
     private double measured;
     private long startedAt, lastTag = -1;
     private volatile long taken, missedBusy, droppedFull;
 
-    public Recorder(VkPhysicalDevice gpu, VkDevice device, int gameFamily, int encodeFamily, Object deviceLock,
-        Settings settings, boolean record, Consumer<String> say) {
+    public Recorder(VkPhysicalDevice gpu, VkDevice device, int gameFamily, int encodeFamily, int copyFamily,
+        Object deviceLock, Settings settings, boolean record, Consumer<String> say) {
         this.gpu = gpu;
         this.device = device;
         this.gameFamily = gameFamily;
         this.encodeFamily = encodeFamily;
+        this.copyFamily = copyFamily;
         this.deviceLock = deviceLock;
         this.settings = settings;
         this.say = say;
@@ -219,11 +219,18 @@ public final class Recorder {
             tell("Nothing in the replay buffer yet");
             return;
         }
+        LOG.info(
+            "Replay from picture {} of {}: buffer {} of {} MB, oldest kept {} s ago",
+            from,
+            end,
+            ring.usedBytes() >> 20,
+            ring.capacity() >> 20,
+            (ring.tag(end - 1) - ring.oldest()) / settings.video.fps);
         FileWriter w = new FileWriter("Replay", REPLAY, from);
         w.end = end;
         long seconds = (ring.tag(end - 1) - ring.tag(from)) / settings.video.fps;
         boolean full = settings.replayBytes == 0 && seconds < settings.replaySeconds
-            && ring.usedBytes() > bufferSize * 3 / 4;
+            && ring.usedBytes() > ring.capacity() * 3 / 4;
         tell(
             "Saving the last " + clock(seconds)
                 + (full ? ": more did not fit in the free memory. Closing other programs helps" : "..."));
@@ -317,7 +324,7 @@ public final class Recorder {
         }
     }
 
-    private void open() {
+    private void open() throws InterruptedException {
         VideoEncoder.Config v = settings.video;
         encoder = settings.cpu ? new CpuEncoder(gpu, device, v)
             : new VideoEncoder(gpu, device, encodeFamily, new int[] { gameFamily }, v);
@@ -332,7 +339,12 @@ public final class Recorder {
         dot = new RecordingDot(gpu, device);
         message = new ScreenMessage(gpu, device);
         boolean bySize = settings.replayBytes > 0;
-        long most = usableMemory();
+        // The session before this one may be about to give its memory back.
+        for (int i = 0; i < 300 && ALIVE.size() > 1 && !isWriting() && !closing; i++) Thread.sleep(10);
+        long inPc = usableMemory(null), onCard = copyFamily < 0 ? 0 : CardMemory.usable(gpu);
+        long wish = !settings.replay ? WRITE_BUFFER : bySize ? settings.replayBytes * 3 / 2 : Long.MAX_VALUE;
+        boolean card = onCard >= 256L << 20 && onCard >= Math.min(wish, inPc);
+        long most = card ? onCard : inPc;
         // With a set length the size is not known yet; the buffer only fills as far as that length needs.
         long bytes = !settings.replay ? WRITE_BUFFER : bySize ? Math.max(settings.replayBytes, 64L << 20) : most;
         // Room for what happens while a replay is being written.
@@ -346,8 +358,21 @@ public final class Recorder {
                     + " MB of memory can be used for the replay buffer right now, so replays will be shorter."
                     + " Closing other programs helps");
         }
-        bufferSize = bytes;
-        ring = new PacketRing(bytes, pictures, v.codec != VideoEncoder.Codec.AV1, settings.cpu);
+        boolean startCodes = v.codec != VideoEncoder.Codec.AV1;
+        if (card) try {
+            ring = new PacketRing(
+                bytes,
+                pictures,
+                startCodes,
+                settings.cpu,
+                new CardMemory(gpu, device, copyFamily, deviceLock, PacketRing.CHUNK),
+                bySize);
+        } catch (RuntimeException e) {
+            LOG.warn("The buffer could not be kept on the graphics card", e);
+            bytes = Math.min(bytes, inPc);
+        }
+        if (ring == null) ring = new PacketRing(bytes, pictures, startCodes, settings.cpu, null, false);
+        LOG.info("Buffer: {} MB {}", ring.capacity() >> 20, ring.onCard() ? "on the graphics card" : "in memory");
         try (MemoryStack stack = stackPush()) {
             VkSemaphoreTypeCreateInfo type = VkSemaphoreTypeCreateInfo.calloc(stack)
                 .sType$Default()
@@ -379,14 +404,15 @@ public final class Recorder {
             v.yuv444 ? "4:4:4" : v.codec != VideoEncoder.Codec.H264 ? "4:2:0" : v.high ? "High" : "Baseline");
     }
 
-    /** The most memory a buffer may take right now. */
-    public static long usableMemory() {
-        return Math.max(256L << 20, freeMemory() - KEEP_MEMORY);
+    /** The most memory a buffer may take right now, on this card (may be null) or in the PC. */
+    public static long usableMemory(VkPhysicalDevice card) {
+        long inPc = Math.max(256L << 20, freeMemory() - KEEP_MEMORY);
+        return card == null ? inPc : Math.max(inPc, CardMemory.usable(card));
     }
 
     /** How big the buffer of the running session is, or 0 when it is not running. */
     public long bufferSize() {
-        return ready ? bufferSize : 0;
+        return ready ? ring.capacity() : 0;
     }
 
     /** Measured bytes per second, or 0 when there is not enough to tell. */
@@ -477,10 +503,10 @@ public final class Recorder {
 
     /** How many levels it takes for a replay of the wanted length to fit into the memory there is. */
     private int fit(int now) {
-        if (!settings.replay || settings.replayBytes > 0 || ring.usedBytes() < bufferSize / 4) return fitting = 0;
+        if (!settings.replay || settings.replayBytes > 0 || ring.usedBytes() < ring.capacity() / 4) return fitting = 0;
         // One look in two: what was changed has to show in the last half a second first.
         if ((nextLook / Math.max(1, settings.video.fps / 4) & 1) == 0) return fitting;
-        double room = 0.9 * bufferSize / ((settings.replaySeconds + 5.0) * settings.video.fps);
+        double room = 0.9 * ring.capacity() / ((settings.replaySeconds + 5.0) * settings.video.fps);
         double over = 5.5 * Math.log(ring.recent(Math.max(2, settings.video.fps / 4)) / room) / Math.log(2);
         if (over > 0.5) fitting = Math.min(MOST_FITTING, now + 1);
         else if (over < -1.5) fitting = Math.max(0, fitting - 1);
@@ -617,6 +643,14 @@ public final class Recorder {
             int[] sizes = new int[most];
             long[] times = new long[most];
             boolean[] keys = new boolean[most];
+            try (PacketRing.Reader pictures = ring.new Reader()) {
+                write(w, pictures, sizes, times, keys);
+            }
+        }
+
+        private void write(Mp4Writer w, PacketRing.Reader pictures, int[] sizes, long[] times, boolean[] keys)
+            throws IOException, InterruptedException {
+            int most = sizes.length;
             for (long n = from; n < end;) {
                 // Half a second at a time, and the picture after it, which tells how long the last one lasts.
                 int count = 0;
@@ -645,7 +679,7 @@ public final class Recorder {
                 long next = n + count < end && ring.await(n + count, 200) ? ring.tag(n + count) : times[count - 1] + 1;
                 w.fragment(sizes, times, keys, count, next, n + count >= end);
                 for (int i = 0; i < count; i++, n++) {
-                    w.add(ring.data(n), times[i], keys[i]);
+                    w.add(pictures.data(n), times[i], keys[i]);
                     ring.pin(pin, n + 1);
                     lastWrite = System.nanoTime();
                 }

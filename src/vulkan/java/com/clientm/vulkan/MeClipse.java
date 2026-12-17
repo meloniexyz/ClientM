@@ -127,6 +127,7 @@ public final class MeClipse {
             d.vk(),
             d.queueFamily(),
             d.encoder() == null ? d.queueFamily() : d.encoder().family,
+            s.cpu ? -1 : d.encoder().copyFamily,
             VulkanDevice.DEVICE_LOCK,
             s,
             record,
@@ -197,13 +198,19 @@ public final class MeClipse {
         return measuredRate > guess / 4 ? measuredRate : guess;
     }
 
+    private static long usableMemory() {
+        VulkanDevice d = VulkanGate.device();
+        boolean card = d.encoder() != null && number("encoder") != CPU && d.encoder().copyFamily >= 0;
+        return Recorder.usableMemory(card ? d.physicalDevice() : null);
+    }
+
     /** For the menus: how big a replay of the set length gets, or how long one of the set size. */
     public static String replayEstimate() {
         if (problem() != null) return "-";
         double rate = rate();
         boolean measured = rate == measuredRate;
         Recorder s = session;
-        long most = s != null && s.bufferSize() > 0 && flag("replay") ? s.bufferSize() : Recorder.usableMemory();
+        long most = s != null && s.bufferSize() > 0 && flag("replay") ? s.bufferSize() : usableMemory();
         String about = measured ? "About " : "Roughly ";
         if (number("replayLimit") == 1) {
             long bytes = Math.min((long) number("replayMb") << 20, most);

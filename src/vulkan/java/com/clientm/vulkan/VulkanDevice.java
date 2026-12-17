@@ -409,7 +409,8 @@ final class VulkanDevice {
 
     private void openDevice(MemoryStack stack) {
         boolean video = encoder != null;
-        VkDeviceQueueCreateInfo.Buffer queues = VkDeviceQueueCreateInfo.calloc(video ? 2 : 1, stack);
+        VkDeviceQueueCreateInfo.Buffer queues = VkDeviceQueueCreateInfo
+            .calloc(!video ? 1 : encoder.copyFamily < 0 ? 2 : 3, stack);
         queues.get(0)
             .sType$Default()
             .queueFamilyIndex(queueFamily)
@@ -417,6 +418,10 @@ final class VulkanDevice {
         if (video) queues.get(1)
             .sType$Default()
             .queueFamilyIndex(encoder.family)
+            .pQueuePriorities(stack.floats(1.0f));
+        if (video && encoder.copyFamily >= 0) queues.get(2)
+            .sType$Default()
+            .queueFamilyIndex(encoder.copyFamily)
             .pQueuePriorities(stack.floats(1.0f));
         String[] more = video ? encoder.extensions() : new String[0];
         PointerBuffer extensions = stack.mallocPointer(2 + more.length);
