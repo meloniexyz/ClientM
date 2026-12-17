@@ -141,7 +141,7 @@ final class Av1Codec extends VideoCodec {
     }
 
     @Override
-    long picture(MemoryStack stack, int number, boolean key, int keyCount, int setup, int reference) {
+    long picture(MemoryStack stack, int number, boolean key, int keyCount, int setup, int[] references) {
         int q = config.rate == VideoEncoder.Rate.CQP ? Math.min(mostQuantizer, quantizer + config.saving * 5) : 0;
         StdVideoAV1Quantization quantization = StdVideoAV1Quantization.calloc(stack)
             .base_q_idx((byte) q);
@@ -176,8 +176,8 @@ final class Av1Codec extends VideoCodec {
         for (int i = 0; i < 8; i++) std.ref_order_hint(i, (byte) kept[i]);
         // All seven names stand for the one picture there is; only the first (LAST) is predicted from.
         for (int i = 0; i < 7; i++) {
-            std.ref_frame_idx(i, (byte) (key ? 0 : reference));
-            info.referenceNameSlotIndices(i, key || i > 0 ? -1 : reference);
+            std.ref_frame_idx(i, (byte) (key ? 0 : references[0]));
+            info.referenceNameSlotIndices(i, key || i > 0 ? -1 : references[0]);
         }
         if (key) java.util.Arrays.fill(kept, number);
         else kept[setup] = number;

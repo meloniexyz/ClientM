@@ -44,6 +44,11 @@ abstract class VideoCodec {
     /** Which headers to read back, or 0 when there is only one. */
     abstract long headers(MemoryStack stack);
 
+    /** How many earlier pictures one can be compared with; known once the limits were read. */
+    int references() {
+        return 1;
+    }
+
     /** @param number pictures since the key frame */
     abstract long reference(MemoryStack stack, int number, boolean key);
 
@@ -52,8 +57,8 @@ abstract class VideoCodec {
     abstract long rate(MemoryStack stack);
 
     /**
-     * @param setup     the slot this picture is kept in for the next one
-     * @param reference the slot with the picture before it; not used by key frames
+     * @param setup      the slot this picture is kept in for the next ones
+     * @param references the slots with the pictures before it, newest first; none for key frames
      */
-    abstract long picture(MemoryStack stack, int number, boolean key, int keyCount, int setup, int reference);
+    abstract long picture(MemoryStack stack, int number, boolean key, int keyCount, int setup, int[] references);
 }

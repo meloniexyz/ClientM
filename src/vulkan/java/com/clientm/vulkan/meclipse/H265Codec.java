@@ -215,13 +215,13 @@ final class H265Codec extends VideoCodec {
     }
 
     @Override
-    long picture(MemoryStack stack, int number, boolean key, int keyCount, int setup, int reference) {
+    long picture(MemoryStack stack, int number, boolean key, int keyCount, int setup, int[] references) {
         StdVideoEncodeH265ReferenceModifications lists = StdVideoEncodeH265ReferenceModifications.calloc(stack);
         for (int i = 0; i < STD_VIDEO_H265_MAX_NUM_LIST_REF; i++) {
             lists.RefPicList0(i, (byte) 0xFF);
             lists.RefPicList1(i, (byte) 0xFF);
         }
-        if (!key) lists.RefPicList0(0, (byte) reference);
+        if (!key) lists.RefPicList0(0, (byte) references[0]);
         StdVideoEncodeH265PictureInfo std = StdVideoEncodeH265PictureInfo.calloc(stack)
             .pic_type(key ? STD_VIDEO_H265_PICTURE_TYPE_IDR : STD_VIDEO_H265_PICTURE_TYPE_P)
             .PicOrderCntVal(number)

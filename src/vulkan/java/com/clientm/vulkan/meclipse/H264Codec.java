@@ -30,7 +30,7 @@ final class H264Codec extends VideoCodec {
 
     private VkVideoEncodeH264CapabilitiesKHR limits;
 
-    private int maxQp = 51;
+    private int maxQp = 51, most = 1;
 
     H264Codec(VideoEncoder.Config config) {
         super(config);
@@ -56,6 +56,11 @@ final class H264Codec extends VideoCodec {
     }
 
     @Override
+    int references() {
+        return most;
+    }
+
+    @Override
     long limits(MemoryStack stack) {
         limits = VkVideoEncodeH264CapabilitiesKHR.calloc(stack)
             .sType$Default();
@@ -65,6 +70,7 @@ final class H264Codec extends VideoCodec {
     @Override
     void applyLimits() {
         maxQp = limits.maxQp();
+        most = limits.maxPPictureL0ReferenceCount();
         config.qp = Math.max(limits.minQp(), Math.min(limits.maxQp(), config.qp));
         limits = null;
     }
@@ -82,7 +88,7 @@ final class H264Codec extends VideoCodec {
             .num_units_in_tick(1)
             .time_scale(config.fps * 2)
             .max_num_reorder_frames((byte) 0)
-            .max_dec_frame_buffering((byte) 1);
+            .max_dec_frame_buffering((byte) config.references);
         vui.flags()
             .video_signal_type_present_flag(true)
             .video_full_range_flag(config.fullRange)
@@ -100,7 +106,7 @@ final class H264Codec extends VideoCodec {
             .log2_max_frame_num_minus4((byte) 12)
             .pic_order_cnt_type(STD_VIDEO_H264_POC_TYPE_0)
             .log2_max_pic_order_cnt_lsb_minus4((byte) 12)
-            .max_num_ref_frames((byte) 1)
+            .max_num_ref_frames((byte) config.references)
             .pic_width_in_mbs_minus1(width / 16 - 1)
             .pic_height_in_map_units_minus1(height / 16 - 1)
             .frame_crop_right_offset((width - config.width) / unit)
@@ -113,6 +119,7 @@ final class H264Codec extends VideoCodec {
             .vui_parameters_present_flag(true);
         StdVideoH264PictureParameterSet.Buffer pps = StdVideoH264PictureParameterSet.calloc(1, stack);
         pps.get(0)
+            .num_ref_idx_l0_default_active_minus1((byte) (config.references - 1))
             .flags()
             .entropy_coding_mode_flag(cabac)
             .transform_8x8_mode_flag(config.high || config.yuv444)
@@ -172,7 +179,7 @@ final class H264Codec extends VideoCodec {
     }
 
     @Override
-    long picture(MemoryStack stack, int number, boolean key, int keyCount, int setup, int reference) {
+    long picture(MemoryStack stack, int number, boolean key, int keyCount, int setup, int[] references) {
         StdVideoEncodeH264PictureInfo std = StdVideoEncodeH264PictureInfo.calloc(stack)
             .idr_pic_id((short) keyCount)
             .primary_pic_type(key ? STD_VIDEO_H264_PICTURE_TYPE_IDR : STD_VIDEO_H264_PICTURE_TYPE_P)
@@ -186,15 +193,19 @@ final class H264Codec extends VideoCodec {
             lists.RefPicList0(i, (byte) 0xFF);
             lists.RefPicList1(i, (byte) 0xFF);
         }
-        if (!key) lists.RefPicList0(0, (byte) reference);
+        for (int i = 0; i < references.length; i++) lists.RefPicList0(i, (byte) references[i]);
+        if (!key) lists.num_ref_idx_l0_active_minus1((byte) (references.length - 1));
         std.pRefLists(lists);
+        StdVideoEncodeH264SliceHeader header = StdVideoEncodeH264SliceHeader.calloc(stack)
+            .slice_type(key ? STD_VIDEO_H264_SLICE_TYPE_I : STD_VIDEO_H264_SLICE_TYPE_P);
+        // Right after a key frame there are fewer pictures than the header promises.
+        header.flags()
+            .num_ref_idx_active_override_flag(!key && references.length != config.references);
         VkVideoEncodeH264NaluSliceInfoKHR.Buffer slice = VkVideoEncodeH264NaluSliceInfoKHR.calloc(1, stack);
         slice.get(0)
             .sType$Default()
             .constantQp(config.rate == VideoEncoder.Rate.CQP ? Math.min(maxQp, config.qp + config.saving) : 0)
-            .pStdSliceHeader(
-                StdVideoEncodeH264SliceHeader.calloc(stack)
-                    .slice_type(key ? STD_VIDEO_H264_SLICE_TYPE_I : STD_VIDEO_H264_SLICE_TYPE_P));
+            .pStdSliceHeader(header);
         return VkVideoEncodeH264PictureInfoKHR.calloc(stack)
             .sType$Default()
             .pNaluSliceEntries(slice)

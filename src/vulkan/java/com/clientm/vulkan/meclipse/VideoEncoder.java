@@ -141,6 +141,11 @@ public final class VideoEncoder extends PictureEncoder {
         /** 0 is the fastest; the driver says how many there are. */
         public int qualityLevel;
         public int inputs = 8, slots = 8;
+        /**
+         * How many earlier pictures each one is compared with (H.264 only). OBS uses 3; with 1 the files are about a
+         * tenth bigger and look a little worse. Lowered to what the card can do.
+         */
+        public int references = 3;
     }
 
     /** One finished picture. The data is only valid until the next call to the encoder. */
@@ -179,7 +184,7 @@ public final class VideoEncoder extends PictureEncoder {
     private long session, parameters, pool, queries;
     private long[] sessionMemory;
     private long dpbImage, dpbMemory;
-    private final long[] dpbViews = new long[2];
+    private long[] dpbViews = new long[0];
     private final ArrayDeque<Integer> free = new ArrayDeque<>(), busy = new ArrayDeque<>();
     private final Slot[] slots;
     private int returned = -1;
@@ -378,6 +383,11 @@ public final class VideoEncoder extends PictureEncoder {
                     .height())
             throw new IllegalStateException("The encoder cannot do " + config.width + "x" + config.height);
         codec.applyLimits();
+        config.references = Math.max(
+            1,
+            Math.min(
+                Math.min(config.references, codec.references()),
+                Math.min(caps.maxActiveReferencePictures(), caps.maxDpbSlots() - 1)));
         if (encode.maxBitrate() > 0) config.bitrate = Math.min(config.bitrate, encode.maxBitrate());
         config.qualityLevel = Math.max(0, Math.min(config.qualityLevel, encode.maxQualityLevels() - 1));
 
@@ -387,8 +397,8 @@ public final class VideoEncoder extends PictureEncoder {
             .pVideoProfile(profile(stack))
             .pictureFormat(format)
             .referencePictureFormat(format)
-            .maxDpbSlots(2)
-            .maxActiveReferencePictures(1)
+            .maxDpbSlots(config.references + 1)
+            .maxActiveReferencePictures(config.references)
             .pStdHeaderVersion(caps.stdHeaderVersion());
         info.maxCodedExtent()
             .set(codedWidth, codedHeight);
@@ -459,10 +469,11 @@ public final class VideoEncoder extends PictureEncoder {
             inputMemory[i] = made[1];
             inputViews[i] = view(made[0], 0);
         }
-        long[] made = picture(2, VK_IMAGE_USAGE_VIDEO_ENCODE_DPB_BIT_KHR, new int[1]);
+        dpbViews = new long[config.references + 1];
+        long[] made = picture(dpbViews.length, VK_IMAGE_USAGE_VIDEO_ENCODE_DPB_BIT_KHR, new int[1]);
         dpbImage = made[0];
         dpbMemory = made[1];
-        for (int i = 0; i < 2; i++) dpbViews[i] = view(dpbImage, i);
+        for (int i = 0; i < dpbViews.length; i++) dpbViews[i] = view(dpbImage, i);
     }
 
     private long[] picture(int layers, int usage, int[] shared) {
@@ -661,7 +672,10 @@ public final class VideoEncoder extends PictureEncoder {
         }
         slot.key = key;
         slot.tag = tag;
-        int setup = sinceKey & 1, reference = setup ^ 1;
+        // The pictures since the key frame take turns in the slots; the newest ones are compared with, newest first.
+        int setup = sinceKey % dpbViews.length;
+        int[] references = new int[Math.min(sinceKey, config.references)];
+        for (int i = 0; i < references.length; i++) references[i] = (sinceKey - 1 - i) % dpbViews.length;
         try (MemoryStack stack = stackPush()) {
             check(
                 vkBeginCommandBuffer(
@@ -673,13 +687,14 @@ public final class VideoEncoder extends PictureEncoder {
             vkCmdResetQueryPool(slot.cmd, queries, index, 1);
             barriers(stack, slot.cmd, inputImages[input]);
 
-            VkVideoReferenceSlotInfoKHR.Buffer begin = VkVideoReferenceSlotInfoKHR.calloc(key ? 1 : 2, stack);
+            VkVideoReferenceSlotInfoKHR.Buffer begin = VkVideoReferenceSlotInfoKHR.calloc(1 + references.length, stack);
             VkVideoReferenceSlotInfoKHR setupInfo = VkVideoReferenceSlotInfoKHR.calloc(stack);
             reference(stack, setupInfo, setup, sinceKey, key);
             reference(stack, begin.get(0), setup, sinceKey, key);
             begin.get(0)
                 .slotIndex(-1);
-            if (!key) reference(stack, begin.get(1), reference, sinceKey - 1, sinceKey == 1);
+            for (int i = 0; i < references.length; i++)
+                reference(stack, begin.get(1 + i), references[i], sinceKey - 1 - i, sinceKey - 1 - i == 0);
 
             VkVideoBeginCodingInfoKHR coding = VkVideoBeginCodingInfoKHR.calloc(stack)
                 .sType$Default()
@@ -705,7 +720,7 @@ public final class VideoEncoder extends PictureEncoder {
                 started = true;
             }
             vkCmdBeginQuery(slot.cmd, queries, index, 0);
-            vkCmdEncodeVideoKHR(slot.cmd, encodeInfo(stack, slot, input, key, setupInfo, begin, reference));
+            vkCmdEncodeVideoKHR(slot.cmd, encodeInfo(stack, slot, input, key, setupInfo, begin, references));
             vkCmdEndQuery(slot.cmd, queries, index);
             vkCmdEndVideoCodingKHR(
                 slot.cmd,
@@ -759,7 +774,7 @@ public final class VideoEncoder extends PictureEncoder {
             .subresourceRange()
             .aspectMask(VK_IMAGE_ASPECT_COLOR_BIT)
             .levelCount(1)
-            .layerCount(i + 1);
+            .layerCount(i == 0 ? 1 : dpbViews.length);
         vkCmdPipelineBarrier2(
             cmd,
             VkDependencyInfo.calloc(stack)
@@ -805,10 +820,10 @@ public final class VideoEncoder extends PictureEncoder {
     }
 
     private VkVideoEncodeInfoKHR encodeInfo(MemoryStack stack, Slot slot, int input, boolean key,
-        VkVideoReferenceSlotInfoKHR setup, VkVideoReferenceSlotInfoKHR.Buffer begin, int reference) {
+        VkVideoReferenceSlotInfoKHR setup, VkVideoReferenceSlotInfoKHR.Buffer begin, int[] references) {
         VkVideoEncodeInfoKHR info = VkVideoEncodeInfoKHR.calloc(stack)
             .sType$Default()
-            .pNext(codec.picture(stack, sinceKey, key, idrId, sinceKey & 1, reference))
+            .pNext(codec.picture(stack, sinceKey, key, idrId, sinceKey % dpbViews.length, references))
             .dstBuffer(slot.buffer)
             .dstBufferRange(bufferSize)
             .pSetupReferenceSlot(setup);
@@ -817,7 +832,7 @@ public final class VideoEncoder extends PictureEncoder {
             VkVideoReferenceSlotInfoKHR.create(
                 begin.get(1)
                     .address(),
-                1));
+                references.length));
         return info;
     }
 
