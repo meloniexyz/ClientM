@@ -92,8 +92,9 @@ public final class Sound {
                             .read(inputs.get(i));
                     } catch (RuntimeException | LinkageError e) {
                         problem = e.getMessage();
-                        if (settings.pc && settings.gameOnly && i == 0) {
-                            // Older versions of Windows cannot tell programs apart.
+                        // Older versions of Windows cannot tell programs apart. Never because of a passing problem:
+                        // who chose the game only does not want voice chats in the video.
+                        if (settings.pc && settings.gameOnly && i == 0 && ProcessSound.unsupported()) {
                             settings.gameOnly = false;
                             LOG.warn("No game-only sound: {}", problem);
                             say.accept("This Windows cannot record the game's sound alone: everything is recorded");

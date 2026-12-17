@@ -221,7 +221,12 @@ public final class Recorder {
         }
         FileWriter w = new FileWriter("Replay", REPLAY, from);
         w.end = end;
-        tell("Saving the last " + clock((ring.tag(end - 1) - ring.tag(from)) / settings.video.fps) + "...");
+        long seconds = (ring.tag(end - 1) - ring.tag(from)) / settings.video.fps;
+        boolean full = settings.replayBytes == 0 && seconds < settings.replaySeconds
+            && ring.usedBytes() > bufferSize * 3 / 4;
+        tell(
+            "Saving the last " + clock(seconds)
+                + (full ? ": more did not fit in the free memory. Closing other programs helps" : "..."));
         WRITING.incrementAndGet();
         w.start();
     }
@@ -408,10 +413,13 @@ public final class Recorder {
         ArrayDeque<Shot> encoding = new ArrayDeque<>();
         Shot next = null;
         boolean broken = false;
+        // The encoder's first pictures take long, and a few after them are missed: no file starts with those.
+        long warm = -1;
         while (true) {
             if (next == null) next = shots.poll();
             while (next != null && encoder.ready()) {
-                if (keyWanted || startWanted && recording == null) {
+                if (warm < 0) warm = next.tag + settings.video.fps / 5;
+                if (keyWanted || startWanted && recording == null && next.tag >= warm) {
                     keyWanted = false;
                     encoder.requestKey();
                 }
@@ -438,7 +446,7 @@ public final class Recorder {
                 if (!ring.put(p.data, p.key, p.tag, oldest)) {
                     broken = true;
                     keyWanted = true;
-                } else if (p.key && startWanted && recording == null) beginFile();
+                } else if (p.key && p.tag >= warm && startWanted && recording == null) beginFile();
             }
             if (broken) droppedFull++;
             if (p.tag >= nextLook) {

@@ -57,7 +57,14 @@ final class ProcessSound {
     /** Made once and kept: Windows may still look at it after the answer. */
     private static long object;
 
+    private static boolean worked, failed;
+
     private ProcessSound() {}
+
+    /** Whether this Windows cannot do it at all; one that did it before only has a problem for the moment. */
+    static synchronized boolean unsupported() {
+        return failed && !worked;
+    }
 
     private static long object() {
         if (object != 0) return object;
@@ -120,12 +127,16 @@ final class ProcessSound {
                 if (!done.await(3, TimeUnit.SECONDS)) throw new IllegalStateException("Windows did not answer");
                 Com.check(Com.call(operation, 3, box + 8, box + 16), "listen to the game alone");
                 Com.check(MemoryUtil.memGetInt(box + 8), "listen to the game alone");
+                worked = true;
                 return MemoryUtil.memGetAddress(box + 16);
             } finally {
                 Com.release(operation);
             }
         } catch (InterruptedException e) {
             throw new IllegalStateException("Interrupted");
+        } catch (RuntimeException | LinkageError e) {
+            failed = true;
+            throw e;
         } finally {
             MemoryUtil.memFree(name);
             MemoryUtil.nmemFree(iid);

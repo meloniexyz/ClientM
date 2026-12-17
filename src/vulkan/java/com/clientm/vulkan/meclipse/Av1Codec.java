@@ -26,7 +26,7 @@ import me.eigenraven.lwjgl3ify.api.Lwjgl3Aware;
 final class Av1Codec extends VideoCodec {
 
     private VkVideoEncodeAV1CapabilitiesKHR limits;
-    private int level, quantizer;
+    private int level, quantizer, mostQuantizer;
     private boolean bigBlocks;
     /** The numbers of the pictures in AV1's eight reference places; the first two are used like our two slots. */
     private final int[] kept = new int[STD_VIDEO_AV1_NUM_REF_FRAMES];
@@ -61,6 +61,7 @@ final class Av1Codec extends VideoCodec {
     void applyLimits() {
         // The same 0 to 51 scale as the other formats, on AV1's own of 0 to 255.
         quantizer = Math.max(limits.minQIndex(), Math.min(limits.maxQIndex(), config.qp * 5));
+        mostQuantizer = Math.max(quantizer, limits.maxQIndex());
         level = Math.min(limits.maxLevel(), STD_VIDEO_AV1_LEVEL_6_2);
         bigBlocks = (limits.superblockSizes() & VK_VIDEO_ENCODE_AV1_SUPERBLOCK_SIZE_64_BIT_KHR) == 0;
         limits = null;
@@ -141,9 +142,9 @@ final class Av1Codec extends VideoCodec {
 
     @Override
     long picture(MemoryStack stack, int number, boolean key, int keyCount, int setup, int reference) {
-        boolean cqp = config.rate == VideoEncoder.Rate.CQP;
+        int q = config.rate == VideoEncoder.Rate.CQP ? Math.min(mostQuantizer, quantizer + config.saving * 5) : 0;
         StdVideoAV1Quantization quantization = StdVideoAV1Quantization.calloc(stack)
-            .base_q_idx((byte) (cqp ? quantizer : 0));
+            .base_q_idx((byte) q);
         StdVideoAV1LoopFilter filter = StdVideoAV1LoopFilter.calloc(stack)
             .loop_filter_ref_deltas(0, (byte) 1)
             .loop_filter_ref_deltas(4, (byte) -1)
@@ -171,7 +172,7 @@ final class Av1Codec extends VideoCodec {
             .rateControlGroup(
                 key ? VK_VIDEO_ENCODE_AV1_RATE_CONTROL_GROUP_INTRA_KHR
                     : VK_VIDEO_ENCODE_AV1_RATE_CONTROL_GROUP_PREDICTIVE_KHR)
-            .constantQIndex(cqp ? quantizer : 0);
+            .constantQIndex(q);
         for (int i = 0; i < 8; i++) std.ref_order_hint(i, (byte) kept[i]);
         // All seven names stand for the one picture there is; only the first (LAST) is predicted from.
         for (int i = 0; i < 7; i++) {
