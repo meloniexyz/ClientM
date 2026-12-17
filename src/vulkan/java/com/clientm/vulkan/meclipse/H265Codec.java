@@ -35,6 +35,8 @@ final class H265Codec extends VideoCodec {
     private VkVideoEncodeH265CapabilitiesKHR limits;
     private int level, blockLog2, transformMin, transformMax;
 
+    private int maxQp = 51;
+
     H265Codec(VideoEncoder.Config config) {
         super(config);
     }
@@ -66,6 +68,7 @@ final class H265Codec extends VideoCodec {
 
     @Override
     void applyLimits() {
+        maxQp = limits.maxQp();
         config.qp = Math.max(limits.minQp(), Math.min(limits.maxQp(), config.qp));
         // 12 is level 6.2, the highest; LWJGL has no name for it.
         level = Math.min(limits.maxLevelIdc(), 12);
@@ -239,7 +242,7 @@ final class H265Codec extends VideoCodec {
             .calloc(1, stack);
         slice.get(0)
             .sType$Default()
-            .constantQp(config.rate == VideoEncoder.Rate.CQP ? config.qp : 0)
+            .constantQp(config.rate == VideoEncoder.Rate.CQP ? Math.min(maxQp, config.qp + config.saving) : 0)
             .pStdSliceSegmentHeader(header);
         return VkVideoEncodeH265PictureInfoKHR.calloc(stack)
             .sType$Default()

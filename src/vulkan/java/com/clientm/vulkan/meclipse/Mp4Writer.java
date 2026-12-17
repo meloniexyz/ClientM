@@ -5,12 +5,18 @@ import java.io.Closeable;
 import java.io.File;
 import java.io.IOException;
 import java.nio.ByteBuffer;
+import java.util.ArrayList;
 import java.util.Arrays;
+import java.util.List;
+
+import me.eigenraven.lwjgl3ify.api.Lwjgl3Aware;
 
 /**
- * Writes one video track (H.264, H.265 or AV1) to an MP4 file. Times are counted in frames of the chosen rate, so a
+ * Writes a video track (H.264, H.265 or AV1) and any number of sound tracks (AAC) to an MP4 file. Times are counted in
+ * frames of the chosen rate, so a
  * picture that was left out only makes the one before it last longer.
  */
+@Lwjgl3Aware
 final class Mp4Writer implements Closeable {
 
     // The file is playable at any moment: it is written in fragments, each with a small table of its own, so a crash
@@ -23,24 +29,88 @@ final class Mp4Writer implements Closeable {
     private final VideoEncoder.Config config;
     private final byte[] header;
     private final long mdatAt;
-    private int count;
+    private int count, fragments;
     private int[] sizes = new int[4096];
     private long[] times = new long[4096];
     private boolean[] keys = new boolean[4096];
     /** Where every fragment's pictures start, and how many there are. */
-    private long[] chunkAt = new long[256];
-    private int[] chunkCount = new int[256];
-    private int chunks;
+    private final Chunks chunks = new Chunks();
+    private final List<Audio> sound = new ArrayList<>();
+
+    /** The places of a track's pieces in the file, and how many pictures or packets each has. */
+    private static final class Chunks {
+
+        private long[] at = new long[256];
+        private int[] counts = new int[256];
+        private int n;
+
+        void add(long place, int count) {
+            if (count == 0) return;
+            if (n == at.length) {
+                at = Arrays.copyOf(at, n * 2);
+                counts = Arrays.copyOf(counts, n * 2);
+            }
+            at[n] = place;
+            counts[n++] = count;
+        }
+
+        Box places() {
+            Box co64 = new Box("co64").i32(0)
+                .i32(n);
+            for (int i = 0; i < n; i++) co64.i64(at[i]);
+            return co64;
+        }
+
+        /** Neighbours with the same number share an entry. */
+        Box sizes() {
+            Box runs = new Box("");
+            int entries = 0;
+            for (int i = 0; i < n; i++) {
+                if (i > 0 && counts[i] == counts[i - 1]) continue;
+                runs.i32(i + 1)
+                    .i32(counts[i])
+                    .i32(1);
+                entries++;
+            }
+            return new Box("stsc").i32(0)
+                .i32(entries)
+                .raw(runs.content());
+        }
+    }
+
+    @Lwjgl3Aware
+    private static final class Audio {
+
+        final SoundTrack track;
+        /** The first packet in the file, and how many samples of it come before the video. */
+        final long first;
+        final int skip;
+        long next;
+        int[] sizes = new int[1024];
+        int count;
+        final Chunks chunks = new Chunks();
+        /** The packets of the fragment being written. */
+        List<byte[]> now = new ArrayList<>();
+
+        Audio(SoundTrack track, long sample) {
+            this.track = track;
+            first = next = sample / AacEncoder.PACKET;
+            skip = (int) (sample % AacEncoder.PACKET);
+        }
+    }
 
     /**
      * @param header the encoder's headers, see {@link VideoEncoder#header}
      * @param gentle see {@link DirectFile}
+     * @param tracks the sound to go with it
+     * @param start  the time of the first picture
      */
-    Mp4Writer(File file, VideoEncoder.Config config, byte[] header, java.util.function.BooleanSupplier gentle)
-        throws IOException {
+    Mp4Writer(File file, VideoEncoder.Config config, byte[] header, java.util.function.BooleanSupplier gentle,
+        List<SoundTrack> tracks, long start) throws IOException {
         this.file = file;
         this.config = config;
         this.header = header;
+        for (SoundTrack t : tracks) sound.add(new Audio(t, sample(start)));
         out = new DirectFile(file, gentle);
         Box ftyp = new Box("ftyp");
         ftyp.text("isom")
@@ -59,56 +129,93 @@ final class Mp4Writer implements Closeable {
         out.write(ByteBuffer.wrap(moov(true).bytes()));
     }
 
+    /** The place in the encoded sound that belongs to a picture. */
+    private long sample(long tag) {
+        return tag * AacEncoder.RATE / config.fps;
+    }
+
     /**
      * Begins a fragment; its pictures have to be added right after.
      *
      * @param next the time of the picture after the fragment
+     * @param last whether it is the last one, which waits for the rest of the sound
      */
-    void fragment(int[] size, long[] time, boolean[] key, int n, long next) throws IOException {
-        long first = count == 0 ? time[0] : times[0];
-        Box trun = new Box("trun").i32(0x701)
-            .i32(n)
-            .i32(0);
-        long bytes = 0;
-        for (int i = 0; i < n; i++) {
-            trun.i32((int) ((i + 1 < n ? time[i + 1] : next) - time[i]))
-                .i32(size[i])
-                .i32(key[i] ? 0x02000000 : 0x01010000);
-            bytes += size[i];
+    void fragment(int[] size, long[] time, boolean[] key, int n, long next, boolean last)
+        throws IOException, InterruptedException {
+        long start = count == 0 ? time[0] : times[0];
+        long video = 0, bytes = 0;
+        for (int i = 0; i < n; i++) video += size[i];
+        bytes = video;
+        for (Audio a : sound) {
+            // Sound is encoded a little later than pictures: what is not there yet goes into the next fragment.
+            a.now = a.track.packets(a.next, sample(next) / AacEncoder.PACKET + 1, last ? 1500 : 0);
+            for (byte[] p : a.now) bytes += p.length;
         }
-        Box tfhd = new Box("tfhd").i32(0x020000)
-            .i32(1);
-        Box tfdt = new Box("tfdt").i32(0x01000000)
-            .i64(time[0] - first);
-        byte[] moof = new Box("moof").box(
-            new Box("mfhd").i32(0)
-                .i32(chunks + 1))
-            .box(
-                new Box("traf").box(tfhd)
-                    .box(tfdt)
-                    .box(trun))
-            .bytes();
-        // Where the pictures start, seen from the fragment: after its table and the 16 bytes of the next box. The
-        // place for it is in front of the list, which is the last thing in there.
-        ByteBuffer.wrap(moof)
-            .putInt(moof.length - n * 12 - 4, moof.length + 16);
-        out.write(ByteBuffer.wrap(moof));
+        byte[] moof = moof(size, time, key, n, next, start, video, 0);
+        out.write(ByteBuffer.wrap(moof(size, time, key, n, next, start, video, moof.length + 16)));
         out.write(
             ByteBuffer.wrap(
                 new Box("").i32(1)
                     .text("mdat")
                     .i64(bytes + 16)
                     .content()));
-        if (chunks == chunkAt.length) {
-            chunkAt = Arrays.copyOf(chunkAt, chunks * 2);
-            chunkCount = Arrays.copyOf(chunkCount, chunks * 2);
-        }
-        chunkAt[chunks] = out.size();
-        chunkCount[chunks++] = n;
+        fragments++;
+        chunks.add(out.size(), n);
     }
 
-    /** After a fragment's last picture. */
+    /** @param at where the pictures start, seen from the fragment's start */
+    private byte[] moof(int[] size, long[] time, boolean[] key, int n, long next, long start, long video, int at) {
+        Box trun = new Box("trun").i32(0x701)
+            .i32(n)
+            .i32(at);
+        for (int i = 0; i < n; i++) trun.i32((int) ((i + 1 < n ? time[i + 1] : next) - time[i]))
+            .i32(size[i])
+            .i32(key[i] ? 0x02000000 : 0x01010000);
+        Box moof = new Box("moof").box(
+            new Box("mfhd").i32(0)
+                .i32(fragments + 1))
+            .box(
+                new Box("traf").box(
+                    new Box("tfhd").i32(0x020000)
+                        .i32(1))
+                    .box(
+                        new Box("tfdt").i32(0x01000000)
+                            .i64(time[0] - start))
+                    .box(trun));
+        long place = at + video;
+        for (int i = 0; i < sound.size(); i++) {
+            Audio a = sound.get(i);
+            if (a.now.isEmpty()) continue;
+            trun = new Box("trun").i32(0x201)
+                .i32(a.now.size())
+                .i32((int) place);
+            for (byte[] p : a.now) {
+                trun.i32(p.length);
+                place += p.length;
+            }
+            moof.box(
+                new Box("traf").box(
+                    new Box("tfhd").i32(0x020000)
+                        .i32(i + 2))
+                    .box(
+                        new Box("tfdt").i32(0x01000000)
+                            .i64((a.next - a.first) * AacEncoder.PACKET))
+                    .box(trun));
+        }
+        return moof.bytes();
+    }
+
+    /** After a fragment's last picture: its sound follows. */
     void endFragment() throws IOException {
+        for (Audio a : sound) {
+            a.chunks.add(out.size(), a.now.size());
+            for (byte[] p : a.now) {
+                if (a.count == a.sizes.length) a.sizes = Arrays.copyOf(a.sizes, a.count * 2);
+                a.sizes[a.count++] = p.length;
+                out.write(ByteBuffer.wrap(p));
+            }
+            a.next += a.now.size();
+        }
         out.flush();
     }
 
@@ -174,7 +281,7 @@ final class Mp4Writer implements Closeable {
             .zeros(10)
             .matrix()
             .zeros(24)
-            .i32(2);
+            .i32(2 + sound.size());
         Box tkhd = new Box("tkhd").i32(0x01000003)
             .i64(seconds)
             .i64(seconds)
@@ -214,20 +321,125 @@ final class Mp4Writer implements Closeable {
             .box(
                 new Box("trak").box(tkhd)
                     .box(mdia));
-        if (start) moov.box(
-            new Box("mvex").box(
+        for (int i = 0; i < sound.size(); i++) moov.box(soundTrack(sound.get(i), i + 2, seconds, length, start));
+        if (start) {
+            Box mvex = new Box("mvex");
+            for (int i = 0; i <= sound.size(); i++) mvex.box(
                 new Box("trex").i32(0)
+                    .i32(i + 1)
                     .i32(1)
-                    .i32(1)
-                    .zeros(12)));
+                    .i32(i == 0 ? 0 : AacEncoder.PACKET)
+                    .zeros(8));
+            moov.box(mvex);
+        }
         return moov;
     }
 
+    private Box soundTrack(Audio a, int id, long seconds, long length, boolean start) {
+        long samples = (long) a.count * AacEncoder.PACKET;
+        Box tkhd = new Box("tkhd").i32(0x01000003)
+            .i64(seconds)
+            .i64(seconds)
+            .i32(id)
+            .i32(0)
+            .i64(length)
+            .zeros(12)
+            .i16(0x100)
+            .i16(0)
+            .matrix()
+            .zeros(8);
+        // Starts the sound at the sample that belongs to the first picture, which is inside a packet.
+        Box edts = new Box("edts").box(
+            new Box("elst").i32(0)
+                .i32(1)
+                .i32((int) length)
+                .i32(a.skip)
+                .i32(0x10000));
+        Box mdhd = new Box("mdhd").i32(0x01000000)
+            .i64(seconds)
+            .i64(seconds)
+            .i32(AacEncoder.RATE)
+            .i64(samples)
+            .i16(0x55C4)
+            .i16(0);
+        Box hdlr = new Box("hdlr").i32(0)
+            .i32(0)
+            .text("soun")
+            .zeros(12)
+            .text(id == 2 ? "MeClipse" : "Microphone")
+            .i8(0);
+        Box esds = new Box("esds").i32(0)
+            .i8(3)
+            .i8(25)
+            .i16(id)
+            .i8(0)
+            .i8(4)
+            .i8(17)
+            .i8(0x40)
+            .i8(0x15)
+            .i8(0)
+            .i16(0x1800)
+            .i32(192000)
+            .i32(192000)
+            .i8(5)
+            .i8(2)
+            .raw(AacEncoder.CONFIG)
+            .i8(6)
+            .i8(1)
+            .i8(2);
+        Box stsd = new Box("stsd").i32(0)
+            .i32(1)
+            .box(
+                new Box("mp4a").zeros(6)
+                    .i16(1)
+                    .zeros(8)
+                    .i16(2)
+                    .i16(16)
+                    .zeros(4)
+                    .i32(AacEncoder.RATE << 16)
+                    .box(esds));
+        Box stbl;
+        if (start) {
+            stbl = emptyTable(stsd);
+        } else {
+            Box stsz = new Box("stsz").i32(0)
+                .i32(0)
+                .i32(a.count);
+            for (int i = 0; i < a.count; i++) stsz.i32(a.sizes[i]);
+            stbl = new Box("stbl").box(stsd)
+                .box(
+                    new Box("stts").i32(0)
+                        .i32(1)
+                        .i32(a.count)
+                        .i32(AacEncoder.PACKET))
+                .box(a.chunks.sizes())
+                .box(stsz)
+                .box(a.chunks.places());
+        }
+        Box dinf = new Box("dinf").box(
+            new Box("dref").i32(0)
+                .i32(1)
+                .box(new Box("url ").i32(1)));
+        return new Box("trak").box(tkhd)
+            .box(edts)
+            .box(
+                new Box("mdia").box(mdhd)
+                    .box(hdlr)
+                    .box(
+                        new Box("minf").box(new Box("smhd").zeros(8))
+                            .box(dinf)
+                            .box(stbl)));
+    }
+
     private Box noTable() {
-        return new Box("stbl").box(
+        return emptyTable(
             new Box("stsd").i32(0)
                 .i32(1)
-                .box(sample()))
+                .box(sample()));
+    }
+
+    private static Box emptyTable(Box stsd) {
+        return new Box("stbl").box(stsd)
             .box(new Box("stts").zeros(8))
             .box(new Box("stsc").zeros(8))
             .box(new Box("stsz").zeros(12))
@@ -261,21 +473,6 @@ final class Mp4Writer implements Closeable {
             .i32(keyCount);
         for (int i = 0; i < count; i++) if (keys[i]) stss.i32(i + 1);
 
-        // Every fragment is a chunk; neighbours with the same number of pictures share an entry.
-        Box runs = new Box(""), co64 = new Box("co64").i32(0)
-            .i32(chunks);
-        int runCount = 0;
-        for (int i = 0; i < chunks; i++) {
-            co64.i64(chunkAt[i]);
-            if (i > 0 && chunkCount[i] == chunkCount[i - 1]) continue;
-            runs.i32(i + 1)
-                .i32(chunkCount[i])
-                .i32(1);
-            runCount++;
-        }
-        Box stsc = new Box("stsc").i32(0)
-            .i32(runCount)
-            .raw(runs.content());
         Box stsz = new Box("stsz").i32(0)
             .i32(0)
             .i32(count);
@@ -286,9 +483,9 @@ final class Mp4Writer implements Closeable {
                 .box(sample()))
             .box(stts)
             .box(stss)
-            .box(stsc)
+            .box(chunks.sizes())
             .box(stsz)
-            .box(co64);
+            .box(chunks.places());
     }
 
     /** The name of the track's format. */

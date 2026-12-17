@@ -99,6 +99,12 @@ public final class MeClipse {
         // 0: by length
         s.replayBytes = number("replayLimit") == 1 ? (long) number("replayMb") << 20 : 0;
         s.dot = flag("dot");
+        s.saveQuality = flag("slowDisk");
+        s.sound.pc = flag("pcSound");
+        s.sound.pcVolume = number("pcVolume");
+        s.sound.microphone = number("microphone");
+        s.sound.microphoneVolume = number("microphoneVolume");
+        s.sound.kbps = new int[] { 96, 128, 160, 192 }[number("soundRate")];
         s.folder = new File((String) wanted.get("folder"));
         running = wanted;
         session = new Recorder(

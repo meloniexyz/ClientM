@@ -30,6 +30,8 @@ final class H264Codec extends VideoCodec {
 
     private VkVideoEncodeH264CapabilitiesKHR limits;
 
+    private int maxQp = 51;
+
     H264Codec(VideoEncoder.Config config) {
         super(config);
     }
@@ -62,6 +64,7 @@ final class H264Codec extends VideoCodec {
 
     @Override
     void applyLimits() {
+        maxQp = limits.maxQp();
         config.qp = Math.max(limits.minQp(), Math.min(limits.maxQp(), config.qp));
         limits = null;
     }
@@ -188,7 +191,7 @@ final class H264Codec extends VideoCodec {
         VkVideoEncodeH264NaluSliceInfoKHR.Buffer slice = VkVideoEncodeH264NaluSliceInfoKHR.calloc(1, stack);
         slice.get(0)
             .sType$Default()
-            .constantQp(config.rate == VideoEncoder.Rate.CQP ? config.qp : 0)
+            .constantQp(config.rate == VideoEncoder.Rate.CQP ? Math.min(maxQp, config.qp + config.saving) : 0)
             .pStdSliceHeader(
                 StdVideoEncodeH264SliceHeader.calloc(stack)
                     .slice_type(key ? STD_VIDEO_H264_SLICE_TYPE_I : STD_VIDEO_H264_SLICE_TYPE_P));

@@ -635,7 +635,7 @@ public final class ScreenshotTour {
             replaySaved = true;
             ClientM.LOG.info("MeClipse: {}", com.clientm.module.impl.MeClipseModule.status());
             for (com.clientm.setting.Setting e : com.clientm.module.impl.MeClipseModule.get()
-                .tab(4))
+                .tab(5))
                 if (e instanceof com.clientm.setting.InfoSetting)
                     ClientM.LOG.info("MeClipse estimate: {}", ((com.clientm.setting.InfoSetting) e).text.get());
             com.clientm.module.impl.MeClipseModule.saveReplay();

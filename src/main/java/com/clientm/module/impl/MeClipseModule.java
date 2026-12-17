@@ -42,7 +42,7 @@ import com.clientm.setting.Setting;
 public class MeClipseModule extends Module {
 
     /** The first one is MeClipse's own page; the others are listed under it. */
-    public static final String[] TABS = { "MeClipse", "Output", "Video", "Color", "Replay Buffer", "Hotkeys" };
+    public static final String[] TABS = { "MeClipse", "Output", "Video", "Color", "Audio", "Replay Buffer", "Hotkeys" };
 
     private static final int[][] SIZES = { { 0, 0 }, { 1280, 720 }, { 1440, 1080 }, { 1600, 900 }, { 1728, 1080 },
         { 1920, 1080 }, { 2560, 1440 }, { 3840, 2160 } };
@@ -118,6 +118,10 @@ public class MeClipseModule extends Module {
             1,
             new IntSetting("keyframes", "Keyframe every (seconds)", 1, 1, 10),
             "More often makes the video quicker to jump around in while editing.");
+        tab(
+            1,
+            new BoolSetting("slowDisk", "Help a slow disk (CQP)", true),
+            "When the disk cannot keep up with a recording, compress more until it can, instead of losing frames.");
 
         tab(
             2,
@@ -167,37 +171,53 @@ public class MeClipseModule extends Module {
 
         tab(
             4,
+            new BoolSetting("pcSound", "PC sound", true),
+            "Everything you hear: the game, but also music and voice chats.");
+        tab(4, new IntSetting("pcVolume", "PC sound volume (%)", 100, 0, 200), "Only in the video.");
+        tab(
+            4,
+            new ChoiceSetting("microphone", "Microphone", 0, "Off", "Mixed in", "Own track"),
+            "Mixed in: heard everywhere. Own track: can be changed separately while editing, but most players only "
+                + "play the first track.");
+        tab(4, new IntSetting("microphoneVolume", "Microphone volume (%)", 100, 0, 200), "Only in the video.");
+        tab(
+            4,
+            new ChoiceSetting("soundRate", "Sound quality", 3, "96 kbps", "128 kbps", "160 kbps", "192 kbps"),
+            "Sound is tiny next to the video: 192 kbps is 1.4 MB per minute.");
+
+        tab(
+            5,
             new BoolSetting("replay", "Replay buffer", false),
             "Always keeps the last moments in memory, so a key saves what just happened.");
         tab(
-            4,
+            5,
             new ChoiceSetting("replayLimit", "Limit by", 0, "Length", "Size"),
             "Length: a replay covers the seconds below, however big it gets. Size: it covers as much as fits in the "
                 + "size below.");
         tab(
-            4,
+            5,
             new NumberSetting("replaySeconds", "Length", 30, 5, 600, "seconds"),
             "How far back a saved replay goes. Used when the limit is Length.");
         tab(
-            4,
+            5,
             new NumberSetting("replayMb", "Size", 2048, 64, 16384, "MB"),
             "How big a saved replay can get; 1024 MB is 1 GB. Used when the limit is Size.");
         tab(
-            4,
+            5,
             new InfoSetting("replayEstimate", "Estimate", MeClipseModule::replayEstimate),
             "The size of a replay of that length, or the length of one of that size. It gets exact once the replay "
                 + "buffer has run for a few seconds. Busy fights need more than standing still.");
         tab(
-            4,
+            5,
             new ActionSetting("saveReplay", "Save the last moments", "Save replay", MeClipseModule::saveReplay),
             "Saves the replay buffer to a file, like the hotkey.");
 
         recordKey = tab(
-            5,
+            6,
             new KeySetting("recordKey", "Start / stop recording", "MeClipse: record", Keyboard.KEY_F9),
             "Works while playing and in inventories. Click, then press a key; Esc for none.");
         replayKey = tab(
-            5,
+            6,
             new KeySetting("replayKey", "Save replay", "MeClipse: save replay", Keyboard.KEY_F10),
             "Works while playing and in inventories. Click, then press a key; Esc for none.");
     }

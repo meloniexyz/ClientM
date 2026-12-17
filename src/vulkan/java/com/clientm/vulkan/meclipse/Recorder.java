@@ -46,6 +46,9 @@ public final class Recorder {
     public static final class Settings {
 
         public final VideoEncoder.Config video = new VideoEncoder.Config();
+        public final Sound.Settings sound = new Sound.Settings();
+        /** Compress more while the disk cannot keep up, instead of losing pictures. CQP only. */
+        public boolean saveQuality = true;
         public int canvasWidth, canvasHeight, filter;
         public boolean replay;
         public int replaySeconds = 30;
@@ -80,6 +83,9 @@ public final class Recorder {
     private FrameConverter converter;
     private RecordingDot dot;
     private PacketRing ring;
+    private Sound sound;
+    private long nextLook;
+    private volatile int savedQuarters;
     private long timeline;
 
     private final ConcurrentLinkedQueue<Integer> free = new ConcurrentLinkedQueue<>();
@@ -332,6 +338,7 @@ public final class Recorder {
         }
         for (int i = 0; i < encoder.inputImages.length; i++) free.add(i);
         startedAt = System.nanoTime();
+        if (settings.sound.any()) sound = new Sound(settings.sound, startedAt, say);
         ready = true;
         LOG.info(
             "Ready: {} {}x{} at {} FPS, {}{}, {}",
@@ -411,9 +418,25 @@ public final class Recorder {
                 } else if (p.key && startWanted && recording == null) beginFile();
             }
             if (broken) droppedFull++;
+            if (p.tag >= nextLook) {
+                nextLook = p.tag + Math.max(1, settings.video.fps / 4);
+                look();
+            }
             free.add(done.input);
             outstanding.decrementAndGet();
         }
+    }
+
+    /** Four times a second. */
+    private void look() {
+        long oldest = ring.oldest();
+        if (sound != null && oldest >= 0) sound.forget(oldest * 1_000_000_000L / settings.video.fps);
+        if (!settings.saveQuality || settings.video.rate != VideoEncoder.Rate.CQP) return;
+        // From a quarter of the memory waiting for the disk on, up to 16 levels (an eighth of the size) at 70 %.
+        int wish = (int) Math.max(0, Math.min(16, (ring.waiting(RECORDING) - 0.25) / 0.45 * 16));
+        int now = settings.video.saving;
+        settings.video.saving = now + Integer.signum(wish - now);
+        if (now > 0) savedQuarters++;
     }
 
     private void beginFile() {
@@ -450,6 +473,7 @@ public final class Recorder {
             if (encoder != null) encoder.destroy();
             if (timeline != 0) vkDestroySemaphore(device, timeline, null);
         }
+        if (sound != null) sound.close();
         if (ring != null && idle) ring.free();
         LOG.info(
             "Closed: {} frames taken, {} missed (encoder busy), {} lost (buffer full)",
@@ -470,6 +494,7 @@ public final class Recorder {
         private volatile Mp4Writer out;
         private long behind;
         private final long lostBefore = droppedFull;
+        private final int savedBefore = savedQuarters;
 
         FileWriter(String prefix, int pin, long from) {
             super("ClientM MeClipse file");
@@ -497,7 +522,9 @@ public final class Recorder {
                     file,
                     settings.video,
                     encoder.header,
-                    () -> pin == REPLAY && !ring.nearlyFull())) {
+                    () -> pin == REPLAY && !ring.nearlyFull(),
+                    sound == null ? new java.util.ArrayList<>() : sound.tracks(),
+                    ring.tag(from))) {
                     out = w;
                     write(w);
                 }
@@ -531,7 +558,10 @@ public final class Recorder {
                         + (pin == RECORDING && droppedFull > lostBefore
                             ? ". The disk was too slow for " + (droppedFull - lostBefore)
                                 + " frames: raise the CQ level or lower the bitrate"
-                            : ""));
+                            : pin == RECORDING && savedQuarters - savedBefore > 4
+                                ? ". The disk was slow, so " + (savedQuarters - savedBefore) / 4
+                                    + " seconds have lower quality"
+                                : ""));
             }
         }
 
@@ -558,7 +588,7 @@ public final class Recorder {
                 }
                 if (count == 0) return;
                 long next = n + count < end && ring.await(n + count, 200) ? ring.tag(n + count) : times[count - 1] + 1;
-                w.fragment(sizes, times, keys, count, next);
+                w.fragment(sizes, times, keys, count, next, n + count >= end);
                 for (int i = 0; i < count; i++, n++) {
                     w.add(ring.data(n), times[i], keys[i]);
                     ring.pin(pin, n + 1);

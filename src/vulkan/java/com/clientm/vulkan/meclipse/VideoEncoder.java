@@ -116,6 +116,8 @@ public final class VideoEncoder {
         public Codec codec = Codec.H264;
         public Rate rate = Rate.CQP;
         public int qp = 20;
+        /** Added to the CQ level while the disk cannot keep up. */
+        public volatile int saving;
         public long bitrate = 50_000_000;
         /** H.264 only: Baseline (CAVLC) is the fast one; High (CABAC, 8x8 blocks) makes smaller files. */
         public boolean high;

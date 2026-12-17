@@ -209,6 +209,17 @@ final class PacketRing {
         return MemoryUtil.memByteBuffer(base + position[i], sizes[i]);
     }
 
+    /** The time of the oldest picture, or -1. */
+    synchronized long oldest() {
+        return first == next ? -1 : tags[(int) (first & mask)];
+    }
+
+    /** How much of the memory is taken by pictures that still have to be written by the one holding this pin. */
+    synchronized double waiting(int who) {
+        if (pins[who] == NONE || first == next) return 0;
+        return (double) held * Math.min(next - first, next - pins[who]) / (next - first) / ((long) chunks * CHUNK);
+    }
+
     /** Bytes per frame of the chosen rate, over all pictures there are; 0 while there are too few to tell. */
     synchronized double bytesPerFrame(int atLeast) {
         if (next - first < 2) return 0;
