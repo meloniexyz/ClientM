@@ -164,6 +164,11 @@ public final class MeClipse {
         return messages.poll();
     }
 
+    /** Whether a video is being written to the disk right now. */
+    public static boolean writing() {
+        return Recorder.isWriting();
+    }
+
     private static boolean flag(String name) {
         return Boolean.TRUE.equals(wanted.get(name));
     }

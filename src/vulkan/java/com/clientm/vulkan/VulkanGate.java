@@ -99,15 +99,15 @@ public final class VulkanGate {
 
     private static final java.io.File SHADERS = new java.io.File("config/shaders.properties");
     /** Angelica's shader settings name an active shader pack (they use OpenGL features Vulkan does not cover). */
-    private static long shadersStamp = Long.MIN_VALUE;
-    private static boolean shadersSelected;
+    private static volatile long shadersStamp = Long.MIN_VALUE;
+    private static volatile boolean shadersSelected;
 
     public static boolean shaderPackSelected() {
         // The game asks every couple of seconds: the file is only read again when it changed.
         long stamp = SHADERS.lastModified();
         if (stamp == shadersStamp) return shadersSelected;
-        shadersStamp = stamp;
         shadersSelected = readShaderPackSelected();
+        shadersStamp = stamp;
         return shadersSelected;
     }
 

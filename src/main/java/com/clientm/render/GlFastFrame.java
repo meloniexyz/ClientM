@@ -174,8 +174,8 @@ public final class GlFastFrame {
     }
 
     private static java.lang.invoke.MethodHandle shaderPack;
-    private static boolean shaderPackLooked, shaderPackOn;
-    private static long shaderPackNext;
+    private static boolean shaderPackLooked;
+    private static volatile boolean shaderPackOn;
 
     public static boolean shaderPack() {
         if (!shaderPackLooked) {
@@ -186,20 +186,32 @@ public final class GlFastFrame {
                         Class.forName("com.clientm.vulkan.VulkanGate"),
                         "shaderPackSelected",
                         java.lang.invoke.MethodType.methodType(boolean.class));
+                askShaderPack();
+                // It reads a file's date: on a busy disk even that can take a while, so never on the game's thread.
+                Thread t = new Thread(() -> {
+                    while (true) {
+                        try {
+                            Thread.sleep(500);
+                        } catch (InterruptedException e) {
+                            return;
+                        }
+                        askShaderPack();
+                    }
+                }, "ClientM shader pack check");
+                t.setDaemon(true);
+                t.start();
             } catch (Throwable t) {
                 shaderPackOn = true; // cannot tell: leave the frame alone
             }
         }
-        // Reads a file's date, so twice a second at most (every 128 frames was still 20+ disk checks a second).
-        long now = System.nanoTime();
-        if (shaderPack != null && now - shaderPackNext >= 0) {
-            shaderPackNext = now + 500_000_000L;
-            try {
-                shaderPackOn = (boolean) shaderPack.invokeExact();
-            } catch (Throwable t) {
-                shaderPackOn = true;
-            }
-        }
         return shaderPackOn;
+    }
+
+    private static void askShaderPack() {
+        try {
+            shaderPackOn = (boolean) shaderPack.invokeExact();
+        } catch (Throwable t) {
+            shaderPackOn = true;
+        }
     }
 }

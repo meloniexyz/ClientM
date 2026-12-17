@@ -192,6 +192,7 @@ public final class Recorder {
         }
         FileWriter w = new FileWriter("Replay", REPLAY, from);
         w.end = end;
+        WRITING.incrementAndGet();
         w.start();
     }
 
@@ -212,6 +213,13 @@ public final class Recorder {
     /** True once the session has ended, by itself or not. */
     public boolean isClosed() {
         return closing;
+    }
+
+    /** Videos being written right now, also those of sessions that have ended. */
+    private static final AtomicInteger WRITING = new AtomicInteger();
+
+    public static boolean isWriting() {
+        return WRITING.get() > 0;
     }
 
     private static final java.util.Set<Thread> ALIVE = java.util.concurrent.ConcurrentHashMap.newKeySet();
@@ -349,6 +357,7 @@ public final class Recorder {
         FileWriter w = new FileWriter("MeClipse", RECORDING, from);
         recording = w;
         startWanted = false;
+        WRITING.incrementAndGet();
         w.start();
     }
 
@@ -428,6 +437,7 @@ public final class Recorder {
                 LOG.error("Writing a video failed", t);
                 problem = t.getMessage() == null ? t.toString() : t.getMessage();
             } finally {
+                WRITING.decrementAndGet();
                 ring.pin(pin, PacketRing.NONE);
                 if (pin == RECORDING) recording = null;
                 else savingReplay = false;

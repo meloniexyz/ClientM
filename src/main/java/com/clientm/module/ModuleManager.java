@@ -205,8 +205,7 @@ public class ModuleManager {
     /** On Vulkan, a shader pack picked in game only works after a restart (on OpenGL); say so once. */
     private void checkShaderPack() {
         if (shaderWarned || ++shaderCheck % 40 != 0) return;
-        if (!Boolean.TRUE.equals(vulkanGate("isEngaged")) || !Boolean.TRUE.equals(vulkanGate("shaderPackSelected")))
-            return;
+        if (!Boolean.TRUE.equals(vulkanGate("isEngaged")) || !com.clientm.render.ScreenPass.shaderPack()) return;
         shaderWarned = true;
         chat(
             "Shader packs need OpenGL. Restart the game: ClientM will start on OpenGL while a shader pack is selected.");

@@ -237,13 +237,22 @@ public final class ScreenshotTour {
 
     // ---- CLIENTM_TOUR=bench: spin the camera once over 20 seconds and record every frame time.
     private boolean benching;
+    /** CLIENTM_BENCH_SECONDS: how long the standing benchmarks last after the warm-up. */
+    private static final float LENGTH = System.getenv("CLIENTM_BENCH_SECONDS") == null ? 20f
+        : Float.parseFloat(System.getenv("CLIENTM_BENCH_SECONDS"));
+    /** CLIENTM_REPLAY_AT=seconds: the benchmark saves a replay then, in place of recording all of it. */
+    private static final float SAVE_AT = System.getenv("CLIENTM_REPLAY_AT") == null ? 0f
+        : Float.parseFloat(System.getenv("CLIENTM_REPLAY_AT"));
+    private boolean replaySaved;
+    private float spanStart;
+    private int spanFrames;
     /** CLIENTM_TOUR=benchfly: like bench, but flying through new terrain. */
     private static final boolean FLY = "benchfly".equals(System.getenv("CLIENTM_TOUR"));
     private double flyX, flyY, flyZ;
     private long benchStart, lastFrame;
     private boolean benchShot;
     private float baseYaw;
-    private final int[] frameNanos = new int[400000];
+    private final int[] frameNanos = new int[LENGTH > 20f ? 4000000 : 400000];
     private int frames;
     /**
      * Seconds of the scene played before frame times are recorded, so shader, pipeline and texture creation and JIT
@@ -613,7 +622,22 @@ public final class ScreenshotTour {
         }
         mc.thePlayer.rotationYaw = mc.thePlayer.prevRotationYaw = baseYaw + secs * 18f;
         mc.thePlayer.rotationPitch = mc.thePlayer.prevRotationPitch = 10f;
-        if (secs >= 20f + WARMUP) finishBench(secs - WARMUP);
+        if (SAVE_AT > 0f && !replaySaved && secs >= SAVE_AT) {
+            replaySaved = true;
+            ClientM.LOG.info("MeClipse: {}", com.clientm.module.impl.MeClipseModule.status());
+            com.clientm.module.impl.MeClipseModule.saveReplay();
+        }
+        // Longer runs also log the FPS of every 5 seconds, to see what starting another program changes.
+        if (LENGTH > 20f) {
+            spanFrames++;
+            if (secs - spanStart >= 5f) {
+                ClientM.LOG
+                    .info("Benchmark at {} s: {} fps", Math.round(secs), Math.round(spanFrames / (secs - spanStart)));
+                spanStart = secs;
+                spanFrames = 0;
+            }
+        }
+        if (secs >= LENGTH + WARMUP) finishBench(secs - WARMUP);
     }
 
     private final java.util.List<net.minecraft.client.entity.EntityOtherPlayerMP> fighters = new java.util.ArrayList<>();
@@ -1416,7 +1440,7 @@ public final class ScreenshotTour {
             if (RECORD != null) {
                 setUpRecorder();
                 com.clientm.module.impl.MeClipseModule.tick();
-                com.clientm.module.impl.MeClipseModule.toggleRecording();
+                if (SAVE_AT == 0f) com.clientm.module.impl.MeClipseModule.toggleRecording();
             }
             glsmDiag();
             benching = true;

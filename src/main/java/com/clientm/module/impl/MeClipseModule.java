@@ -265,8 +265,11 @@ public class MeClipseModule extends Module {
             if (replay) saveReplay();
         }
         if (enabled || running) {
-            running = enabled;
             call("tick");
+            boolean writing = Boolean.TRUE.equals(call("writing"));
+            com.clientm.compat.BackgroundLog.background(writing);
+            // A video may still be on its way to the disk after the switch is off.
+            running = enabled || writing;
             for (Object text; (text = call("message")) != null;) ModuleManager.chat("MeClipse: " + text);
         }
     }
