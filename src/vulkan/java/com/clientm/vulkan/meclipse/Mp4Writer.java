@@ -9,8 +9,7 @@ import java.util.Arrays;
 
 /**
  * Writes one video track (H.264, H.265 or AV1) to an MP4 file. Times are counted in frames of the chosen rate, so a
- * picture that was
- * left out only makes the one before it last longer.
+ * picture that was left out only makes the one before it last longer.
  */
 final class Mp4Writer implements Closeable {
 

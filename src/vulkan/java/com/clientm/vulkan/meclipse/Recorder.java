@@ -270,6 +270,7 @@ public final class Recorder {
     // ---------------------------------------------------------------- encoder thread
 
     private void run() {
+        LOG.info("Memory of the game kept in place: {}", GameMemory.hold());
         try {
             open();
             loop();
@@ -280,6 +281,7 @@ public final class Recorder {
             ready = false;
             closing = true;
             release();
+            GameMemory.release();
             ALIVE.remove(thread);
         }
     }

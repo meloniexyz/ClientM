@@ -150,12 +150,15 @@ public final class MeClipse {
         String now = key.toString();
         Recorder s = session;
         double live = s == null || !wanted.equals(running) ? 0 : s.bytesPerSecond();
-        if (live > 0) {
+        if (!now.equals(measuredFor)) {
             measuredFor = now;
-            measuredRate = live;
+            measuredRate = 0;
         }
-        boolean measured = now.equals(measuredFor);
-        double rate = measured ? measuredRate : guessRate();
+        // The busiest moment so far: standing still or a menu needs next to nothing and says little about a fight.
+        measuredRate = Math.max(measuredRate, live);
+        double guess = guessRate();
+        boolean measured = measuredRate > guess / 4;
+        double rate = measured ? measuredRate : guess;
         long most = s != null && s.bufferSize() > 0 && flag("replay") ? s.bufferSize() : Recorder.usableMemory();
         String about = measured ? "About " : "Roughly ";
         if (number("replayLimit") == 1) {
