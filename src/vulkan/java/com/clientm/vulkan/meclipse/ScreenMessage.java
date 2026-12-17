@@ -26,7 +26,7 @@ import me.eigenraven.lwjgl3ify.api.Lwjgl3Aware;
 @Lwjgl3Aware
 final class ScreenMessage {
 
-    private static final int WIDTH = 640, HEIGHT = 44, BYTES = WIDTH * HEIGHT * 4;
+    private static final int WIDTH = 960, HEIGHT = 44, BYTES = WIDTH * HEIGHT * 4;
     private static final long SHOWN = 4_000_000_000L;
 
     private final HostBuffer buffer;
@@ -53,8 +53,8 @@ final class ScreenMessage {
         PAINTER.execute(() -> paint(text));
     }
 
-    private synchronized void paint(String text) {
-        if (destroyed) return;
+    /** The message is at the left; the rest of the picture is black. */
+    static BufferedImage picture(String text) {
         BufferedImage image = new BufferedImage(WIDTH, HEIGHT, BufferedImage.TYPE_INT_RGB);
         Graphics2D g = image.createGraphics();
         g.setRenderingHint(RenderingHints.KEY_TEXT_ANTIALIASING, RenderingHints.VALUE_TEXT_ANTIALIAS_ON);
@@ -70,6 +70,15 @@ final class ScreenMessage {
         g.setColor(Color.WHITE);
         g.drawString(text, 16, (HEIGHT + f.getAscent() - f.getDescent()) / 2 + 1);
         g.dispose();
+        return image;
+    }
+
+    private synchronized void paint(String text) {
+        if (destroyed) return;
+        BufferedImage image = picture(text);
+        // The line along the top is as wide as the message.
+        int w = 0;
+        while (w < WIDTH && (image.getRGB(w, 0) & 0xFFFFFF) != 0) w++;
         int[] pixels = image.getRGB(0, 0, WIDTH, HEIGHT, null, 0, WIDTH);
         place = place + 1 & 3;
         long to = buffer.address + place * 2L * BYTES;
