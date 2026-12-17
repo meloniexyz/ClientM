@@ -171,12 +171,22 @@ public class MeClipseModule extends Module {
             "Always keeps the last moments in memory, so a key saves what just happened.");
         tab(
             4,
-            new NumberSetting("replaySeconds", "Length", 30, 5, 600, "seconds"),
-            "How far back a saved replay goes.");
+            new ChoiceSetting("replayLimit", "Limit by", 0, "Length", "Size"),
+            "Length: a replay covers the seconds below, however big it gets. Size: it covers as much as fits in the "
+                + "size below.");
         tab(
             4,
-            new NumberSetting("replayMb", "Most memory to use", 2048, 64, 16384, "MB"),
-            "When this is full, the replay gets shorter than the length above.");
+            new NumberSetting("replaySeconds", "Length", 30, 5, 600, "seconds"),
+            "How far back a saved replay goes. Used when the limit is Length.");
+        tab(
+            4,
+            new NumberSetting("replayMb", "Size", 2048, 64, 16384, "MB"),
+            "How big a saved replay can get; 1024 MB is 1 GB. Used when the limit is Size.");
+        tab(
+            4,
+            new InfoSetting("replayEstimate", "Estimate", MeClipseModule::replayEstimate),
+            "The size of a replay of that length, or the length of one of that size. It gets exact once the replay "
+                + "buffer has run for a few seconds. Busy fights need more than standing still.");
         tab(
             4,
             new ActionSetting("saveReplay", "Save the last moments", "Save replay", MeClipseModule::saveReplay),
@@ -357,6 +367,11 @@ public class MeClipseModule extends Module {
     public static String status() {
         Object s = call("status");
         return s == null ? "MeClipse needs ClientM's Vulkan renderer" : (String) s;
+    }
+
+    private static String replayEstimate() {
+        Object s = call("replayEstimate");
+        return s == null ? "-" : (String) s;
     }
 
     private static String encoders() {

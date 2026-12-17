@@ -90,6 +90,9 @@ public final class Recorder {
     private volatile boolean keyWanted, startWanted;
     private volatile FileWriter recording;
     private volatile boolean savingReplay;
+    private volatile long bufferSize;
+    private long measuredAt;
+    private double measured;
     private long startedAt, lastTag = -1;
     private volatile long taken, missedBusy, droppedFull;
 
@@ -186,7 +189,10 @@ public final class Recorder {
         savingReplay = true;
         long end = ring.next();
         long from = end == 0 ? PacketRing.NONE
-            : ring.pinFrom(REPLAY, ring.tag(end - 1) - (long) settings.replaySeconds * settings.video.fps);
+            : ring.pinFrom(
+                REPLAY,
+                settings.replayBytes > 0 ? Long.MIN_VALUE
+                    : ring.tag(end - 1) - (long) settings.replaySeconds * settings.video.fps);
         if (from == PacketRing.NONE) {
             savingReplay = false;
             say.accept("Nothing in the replay buffer yet");
@@ -291,17 +297,20 @@ public final class Recorder {
             settings.canvasHeight,
             settings.filter);
         dot = new RecordingDot(gpu, device);
-        long bytes = settings.replay ? Math.max(settings.replayBytes, 64L << 20) : WRITE_BUFFER;
-        int pictures = settings.replay ? (settings.replaySeconds + 15) * v.fps : 32768;
+        boolean bySize = settings.replayBytes > 0;
+        long most = usableMemory();
+        // With a set length the size is not known yet; the buffer only fills as far as that length needs.
+        long bytes = !settings.replay ? WRITE_BUFFER : bySize ? Math.max(settings.replayBytes, 64L << 20) : most;
+        int pictures = !settings.replay ? 32768 : bySize ? 1 << 20 : (settings.replaySeconds + 15) * v.fps;
         // Without free memory Windows moves the game's own to the disk, and the game freezes for seconds at a time.
-        long most = Math.max(256L << 20, freeMemory() - KEEP_MEMORY);
         if (bytes > most) {
             bytes = most;
             if (settings.replay) say.accept(
                 "Only " + (most >> 20)
-                    + " MB of memory can be used for the replay buffer right now, so replays may be shorter."
+                    + " MB of memory can be used for the replay buffer right now, so replays will be shorter."
                     + " Closing other programs helps");
         }
+        bufferSize = bytes;
         ring = new PacketRing(bytes, pictures, v.codec != VideoEncoder.Codec.AV1);
         try (MemoryStack stack = stackPush()) {
             VkSemaphoreTypeCreateInfo type = VkSemaphoreTypeCreateInfo.calloc(stack)
@@ -331,6 +340,27 @@ public final class Recorder {
             v.rate,
             v.rate == VideoEncoder.Rate.CQP ? " " + v.qp : " " + v.bitrate / 1_000_000 + " Mbps",
             v.yuv444 ? "4:4:4" : v.codec != VideoEncoder.Codec.H264 ? "4:2:0" : v.high ? "High" : "Baseline");
+    }
+
+    /** The most memory a buffer may take right now. */
+    public static long usableMemory() {
+        return Math.max(256L << 20, freeMemory() - KEEP_MEMORY);
+    }
+
+    /** How big the buffer of the running session is, or 0 when it is not running. */
+    public long bufferSize() {
+        return ready ? bufferSize : 0;
+    }
+
+    /** Measured bytes per second, or 0 when there is not enough to tell. */
+    public double bytesPerSecond() {
+        long now = System.nanoTime();
+        if (ready && now - measuredAt > 500_000_000L) {
+            measuredAt = now;
+            int fps = settings.video.fps;
+            measured = ring.bytesPerFrame(3 * fps) * fps;
+        }
+        return measured;
     }
 
     private static long freeMemory() {
@@ -370,8 +400,9 @@ public final class Recorder {
             // After a lost picture nothing can be decoded until the next key frame.
             if (p.key) broken = false;
             if (!broken) {
-                long oldest = settings.replay ? p.tag - (long) (settings.replaySeconds + 5) * settings.video.fps
-                    : p.tag;
+                long oldest = !settings.replay ? p.tag
+                    : settings.replayBytes > 0 ? Long.MIN_VALUE
+                        : p.tag - (long) (settings.replaySeconds + 5) * settings.video.fps;
                 if (!ring.put(p.data, p.key, p.tag, oldest)) {
                     broken = true;
                     keyWanted = true;

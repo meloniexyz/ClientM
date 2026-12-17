@@ -96,7 +96,8 @@ public final class MeClipse {
         s.filter = number("filter");
         s.replay = flag("replay");
         s.replaySeconds = number("replaySeconds");
-        s.replayBytes = (long) number("replayMb") << 20;
+        // 0: by length
+        s.replayBytes = number("replayLimit") == 1 ? (long) number("replayMb") << 20 : 0;
         s.dot = flag("dot");
         s.folder = new File((String) wanted.get("folder"));
         running = wanted;
@@ -132,6 +133,66 @@ public final class MeClipse {
             all.append(all.length() == 0 ? "" : ", ")
                 .append(c.label);
         return all.toString();
+    }
+
+    private static String measuredFor;
+    private static double measuredRate;
+
+    /** For the menus: how big a replay of the set length gets, or how long one of the set size. */
+    public static String replayEstimate() {
+        if (problem() != null) return "-";
+        // Everything that changes the bitrate; a measurement only counts for the same settings.
+        StringBuilder key = new StringBuilder();
+        for (String name : new String[] { "encoder", "rate", "cq", "bitrate", "profile", "preset", "keyframes", "fps",
+            "canvasWidth", "canvasHeight", "outputWidth", "outputHeight", "format" })
+            key.append(number(name))
+                .append(' ');
+        String now = key.toString();
+        Recorder s = session;
+        double live = s == null || !wanted.equals(running) ? 0 : s.bytesPerSecond();
+        if (live > 0) {
+            measuredFor = now;
+            measuredRate = live;
+        }
+        boolean measured = now.equals(measuredFor);
+        double rate = measured ? measuredRate : guessRate();
+        long most = s != null && s.bufferSize() > 0 && flag("replay") ? s.bufferSize() : Recorder.usableMemory();
+        String about = measured ? "About " : "Roughly ";
+        if (number("replayLimit") == 1) {
+            long bytes = Math.min((long) number("replayMb") << 20, most);
+            return about + length(bytes / rate) + (bytes == most ? " (all free memory)" : "");
+        }
+        double bytes = rate * number("replaySeconds");
+        return about + size(bytes) + (bytes > most ? ", only " + length(most / rate) + " fits in memory" : "");
+    }
+
+    /** Bytes per second of a fight in 1.7.10, before anything was measured: 120 MB/s at 1080p, 600 FPS and CQ 20. */
+    private static double guessRate() {
+        if (number("rate") != 0) return number("bitrate") * 125_000.0;
+        int[] window = VulkanGate.device()
+            .windowPixels();
+        int w = number("outputWidth"), h = number("outputHeight");
+        if (w == 0 || h == 0) {
+            w = number("canvasWidth");
+            h = number("canvasHeight");
+        }
+        double pixels = w == 0 || h == 0 ? (double) window[0] * window[1] : (double) w * h;
+        double rate = 120e6 * pixels
+            / (1920 * 1080)
+            * Math.pow(number("fps") / 600.0, 0.7)
+            * Math.pow(2, (20 - number("cq")) / 5.5);
+        return Math.max(1e5, rate);
+    }
+
+    private static String length(double seconds) {
+        long s = Math.max(1, Math.round(seconds));
+        return s < 120 ? s + " seconds" : String.format("%d:%02d minutes", s / 60, s % 60);
+    }
+
+    private static String size(double bytes) {
+        double mb = bytes / (1 << 20);
+        return mb < 1000 ? Math.max(1, Math.round(mb)) + " MB"
+            : String.format(java.util.Locale.ROOT, "%.1f GB", mb / 1024);
     }
 
     private static void stop() {

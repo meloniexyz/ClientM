@@ -57,7 +57,11 @@ final class PacketRing {
         if (room > capacity) return false;
         long at = writeAt;
         long inBlock = at % capacity;
-        if (inBlock + room > capacity) at += capacity - inBlock;
+        // Start over at the front when the end is reached, or sooner when a good part of it is free again: memory is
+        // only used as far as the pictures that are kept need it.
+        boolean sooner = first < next && writeAt / capacity == position[(int) (first & mask)] / capacity
+            && position[(int) (first & mask)] % capacity > Math.max(room, inBlock / 3);
+        if (inBlock + room > capacity || sooner) at += (capacity - inBlock) % capacity;
         long pinned = Math.min(pins[0], pins[1]);
         while (first < next && (at + room - position[(int) (first & mask)] > capacity || next - first > mask
             || tags[(int) (first & mask)] < oldest)) {
@@ -166,6 +170,16 @@ final class PacketRing {
     synchronized ByteBuffer data(long number) {
         int i = (int) (number & mask);
         return MemoryUtil.memByteBuffer(base + position[i] % capacity, sizes[i]);
+    }
+
+    /** Bytes per frame of the chosen rate, over all pictures there are; 0 while there are too few to tell. */
+    synchronized double bytesPerFrame(int atLeast) {
+        if (next - first < 2) return 0;
+        long frames = tags[(int) (next - 1 & mask)] - tags[(int) (first & mask)];
+        if (frames < atLeast) return 0;
+        long bytes = 0;
+        for (long i = first; i < next - 1; i++) bytes += sizes[(int) (i & mask)];
+        return (double) bytes / frames;
     }
 
     synchronized long usedBytes() {
