@@ -243,7 +243,8 @@ public final class ScreenshotTour {
     /** CLIENTM_REPLAY_AT=seconds: the benchmark saves a replay then, in place of recording all of it. */
     private static final float SAVE_AT = System.getenv("CLIENTM_REPLAY_AT") == null ? 0f
         : Float.parseFloat(System.getenv("CLIENTM_REPLAY_AT"));
-    private boolean replaySaved;
+    private boolean replaySaved, aimed;
+    private float mouseYaw, mousePitch, aimYaw, aimPitch;
     private float spanStart;
     private int spanFrames;
     /** CLIENTM_TOUR=benchfly: like bench, but flying through new terrain. */
@@ -620,8 +621,16 @@ public final class ScreenshotTour {
             fightShot = 1;
             shot("fight-" + System.getenv("CLIENTM_BENCH_LABEL"));
         }
-        mc.thePlayer.rotationYaw = mc.thePlayer.prevRotationYaw = baseYaw + secs * 18f;
-        mc.thePlayer.rotationPitch = mc.thePlayer.prevRotationPitch = 10f;
+        // The camera turns by itself; what the mouse adds to that stays, as while playing.
+        if (aimed) {
+            mouseYaw += mc.thePlayer.rotationYaw - aimYaw;
+            mousePitch = Math.max(-8f, Math.min(8f, mousePitch + mc.thePlayer.rotationPitch - aimPitch));
+        }
+        aimed = true;
+        aimYaw = baseYaw + secs * 18f + mouseYaw;
+        aimPitch = 10f + mousePitch;
+        mc.thePlayer.rotationYaw = mc.thePlayer.prevRotationYaw = aimYaw;
+        mc.thePlayer.rotationPitch = mc.thePlayer.prevRotationPitch = aimPitch;
         if (SAVE_AT > 0f && !replaySaved && secs >= SAVE_AT) {
             replaySaved = true;
             ClientM.LOG.info("MeClipse: {}", com.clientm.module.impl.MeClipseModule.status());

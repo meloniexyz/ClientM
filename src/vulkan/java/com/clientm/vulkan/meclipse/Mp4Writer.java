@@ -14,6 +14,11 @@ import java.util.Arrays;
  */
 final class Mp4Writer implements Closeable {
 
+    // The file is playable at any moment: it is written in fragments, each with a small table of its own, so a crash
+    // only costs the last second. Finishing it adds the one big table ordinary MP4 files have (it seeks faster, and
+    // more editors open it) and turns the empty box before the fragments into one that contains all of them, which
+    // hides their tables.
+
     final File file;
     private final DirectFile out;
     private final VideoEncoder.Config config;
@@ -23,12 +28,17 @@ final class Mp4Writer implements Closeable {
     private int[] sizes = new int[4096];
     private long[] times = new long[4096];
     private boolean[] keys = new boolean[4096];
+    /** Where every fragment's pictures start, and how many there are. */
+    private long[] chunkAt = new long[256];
+    private int[] chunkCount = new int[256];
+    private int chunks;
 
     /**
      * @param header the encoder's headers, see {@link VideoEncoder#header}
      * @param gentle see {@link DirectFile}
      */
-    Mp4Writer(File file, VideoEncoder.Config config, byte[] header, boolean gentle) throws IOException {
+    Mp4Writer(File file, VideoEncoder.Config config, byte[] header, java.util.function.BooleanSupplier gentle)
+        throws IOException {
         this.file = file;
         this.config = config;
         this.header = header;
@@ -37,13 +47,70 @@ final class Mp4Writer implements Closeable {
         ftyp.text("isom")
             .i32(0x200)
             .text("isom")
+            .text("iso5")
             .text("iso2")
             .text(config.codec == VideoEncoder.Codec.AV1 ? "av01" : entry())
             .text("mp41");
         out.write(ByteBuffer.wrap(ftyp.bytes()));
         mdatAt = out.size();
-        // A 64-bit length, filled in at the end.
-        out.write(ByteBuffer.wrap(new byte[] { 0, 0, 0, 1, 'm', 'd', 'a', 't', 0, 0, 0, 0, 0, 0, 0, 0 }));
+        out.write(
+            ByteBuffer.wrap(
+                new Box("free").zeros(8)
+                    .bytes()));
+        out.write(ByteBuffer.wrap(moov(true).bytes()));
+    }
+
+    /**
+     * Begins a fragment; its pictures have to be added right after.
+     *
+     * @param next the time of the picture after the fragment
+     */
+    void fragment(int[] size, long[] time, boolean[] key, int n, long next) throws IOException {
+        long first = count == 0 ? time[0] : times[0];
+        Box trun = new Box("trun").i32(0x701)
+            .i32(n)
+            .i32(0);
+        long bytes = 0;
+        for (int i = 0; i < n; i++) {
+            trun.i32((int) ((i + 1 < n ? time[i + 1] : next) - time[i]))
+                .i32(size[i])
+                .i32(key[i] ? 0x02000000 : 0x01010000);
+            bytes += size[i];
+        }
+        Box tfhd = new Box("tfhd").i32(0x020000)
+            .i32(1);
+        Box tfdt = new Box("tfdt").i32(0x01000000)
+            .i64(time[0] - first);
+        byte[] moof = new Box("moof").box(
+            new Box("mfhd").i32(0)
+                .i32(chunks + 1))
+            .box(
+                new Box("traf").box(tfhd)
+                    .box(tfdt)
+                    .box(trun))
+            .bytes();
+        // Where the pictures start, seen from the fragment: after its table and the 16 bytes of the next box. The
+        // place for it is in front of the list, which is the last thing in there.
+        ByteBuffer.wrap(moof)
+            .putInt(moof.length - n * 12 - 4, moof.length + 16);
+        out.write(ByteBuffer.wrap(moof));
+        out.write(
+            ByteBuffer.wrap(
+                new Box("").i32(1)
+                    .text("mdat")
+                    .i64(bytes + 16)
+                    .content()));
+        if (chunks == chunkAt.length) {
+            chunkAt = Arrays.copyOf(chunkAt, chunks * 2);
+            chunkCount = Arrays.copyOf(chunkCount, chunks * 2);
+        }
+        chunkAt[chunks] = out.size();
+        chunkCount[chunks++] = n;
+    }
+
+    /** After a fragment's last picture. */
+    void endFragment() throws IOException {
+        out.flush();
     }
 
     void add(ByteBuffer data, long time, boolean key) throws IOException {
@@ -79,8 +146,13 @@ final class Mp4Writer implements Closeable {
         try {
             if (count > 0) {
                 long end = out.size();
-                out.write(ByteBuffer.wrap(moov().bytes()));
-                out.finish(mdatAt + 8, end - mdatAt);
+                out.write(ByteBuffer.wrap(moov(false).bytes()));
+                out.finish(
+                    mdatAt,
+                    new Box("").i32(1)
+                        .text("mdat")
+                        .i64(end - mdatAt)
+                        .content());
             }
         } finally {
             out.close();
@@ -88,7 +160,8 @@ final class Mp4Writer implements Closeable {
         }
     }
 
-    private Box moov() {
+    /** @param start the one at the start of the file, with no pictures yet and the promise of fragments */
+    private Box moov(boolean start) {
         int fps = config.fps;
         long length = length();
         long seconds = System.currentTimeMillis() / 1000 + 2082844800L;
@@ -134,14 +207,32 @@ final class Mp4Writer implements Closeable {
             .zeros(8);
         Box minf = new Box("minf").box(vmhd)
             .box(new Box("dinf").box(dref))
-            .box(table());
+            .box(start ? noTable() : table());
         Box mdia = new Box("mdia").box(mdhd)
             .box(hdlr)
             .box(minf);
-        return new Box("moov").box(mvhd)
+        Box moov = new Box("moov").box(mvhd)
             .box(
                 new Box("trak").box(tkhd)
                     .box(mdia));
+        if (start) moov.box(
+            new Box("mvex").box(
+                new Box("trex").i32(0)
+                    .i32(1)
+                    .i32(1)
+                    .zeros(12)));
+        return moov;
+    }
+
+    private Box noTable() {
+        return new Box("stbl").box(
+            new Box("stsd").i32(0)
+                .i32(1)
+                .box(sample()))
+            .box(new Box("stts").zeros(8))
+            .box(new Box("stsc").zeros(8))
+            .box(new Box("stsz").zeros(12))
+            .box(new Box("stco").zeros(8));
     }
 
     private Box table() {
@@ -171,27 +262,25 @@ final class Mp4Writer implements Closeable {
             .i32(keyCount);
         for (int i = 0; i < count; i++) if (keys[i]) stss.i32(i + 1);
 
-        // About a tenth of a second per chunk.
-        int per = Math.max(1, config.fps / 10), chunks = (count + per - 1) / per, last = count - (chunks - 1) * per;
+        // Every fragment is a chunk; neighbours with the same number of pictures share an entry.
+        Box runs = new Box(""), co64 = new Box("co64").i32(0)
+            .i32(chunks);
+        int runCount = 0;
+        for (int i = 0; i < chunks; i++) {
+            co64.i64(chunkAt[i]);
+            if (i > 0 && chunkCount[i] == chunkCount[i - 1]) continue;
+            runs.i32(i + 1)
+                .i32(chunkCount[i])
+                .i32(1);
+            runCount++;
+        }
         Box stsc = new Box("stsc").i32(0)
-            .i32(last == per || chunks == 1 ? 1 : 2)
-            .i32(1)
-            .i32(chunks == 1 ? last : per)
-            .i32(1);
-        if (last != per && chunks > 1) stsc.i32(chunks)
-            .i32(last)
-            .i32(1);
+            .i32(runCount)
+            .raw(runs.content());
         Box stsz = new Box("stsz").i32(0)
             .i32(0)
             .i32(count);
-        Box co64 = new Box("co64").i32(0)
-            .i32(chunks);
-        long position = mdatAt + 16;
-        for (int i = 0; i < count; i++) {
-            if (i % per == 0) co64.i64(position);
-            stsz.i32(sizes[i]);
-            position += sizes[i];
-        }
+        for (int i = 0; i < count; i++) stsz.i32(sizes[i]);
         return new Box("stbl").box(
             new Box("stsd").i32(0)
                 .i32(1)

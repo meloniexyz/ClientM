@@ -27,11 +27,11 @@ final class DirectFile implements Closeable {
     private final File file;
     private final FileChannel channel;
     private final ByteBuffer block;
-    private final boolean gentle;
-    private long blockAt;
+    private final java.util.function.BooleanSupplier gentle;
+    private long blockAt, lastWrite = System.nanoTime();
 
-    /** @param gentle leave the disk time for others between the blocks: slower, for files that are in no hurry */
-    DirectFile(File file, boolean gentle) throws IOException {
+    /** @param gentle whether to leave the disk time for others after a block: slower, when there is no hurry */
+    DirectFile(File file, java.util.function.BooleanSupplier gentle) throws IOException {
         this.gentle = gentle;
         this.file = file;
         channel = open(file);
@@ -69,24 +69,44 @@ final class DirectFile implements Closeable {
             if (block.hasRemaining()) return;
             block.flip();
             long start = System.nanoTime();
-            while (block.hasRemaining()) channel.write(block);
-            if (gentle)
+            writeBlock();
+            if (gentle.getAsBoolean())
                 java.util.concurrent.locks.LockSupport.parkNanos(Math.min(200_000_000L, System.nanoTime() - start));
             block.clear();
             blockAt += BLOCK;
         }
     }
 
-    /** Writes what is left, and {@code value} over the 8 bytes at {@code at}. */
-    void finish(long at, long value) throws IOException {
+    private void writeBlock() throws IOException {
+        long to = blockAt;
+        while (block.hasRemaining()) to += channel.write(block, to);
+        lastWrite = System.nanoTime();
+    }
+
+    /**
+     * Writes the unfinished block too when nothing was written for a second, so that a crash does not cost more than
+     * that. It is written again once it is full.
+     */
+    void flush() throws IOException {
+        int filled = block.position();
+        if (filled == 0 || System.nanoTime() - lastWrite < 1_000_000_000L) return;
+        while (block.position() % ALIGN != 0) block.put((byte) 0);
+        block.flip();
+        writeBlock();
+        block.clear();
+        block.position(filled);
+    }
+
+    /** Writes what is left, and {@code over} over the bytes at {@code at}. */
+    void finish(long at, byte[] over) throws IOException {
         channel.close();
         try (FileChannel rest = FileChannel.open(file.toPath(), StandardOpenOption.WRITE)) {
             block.flip();
             long to = blockAt;
             while (block.hasRemaining()) to += rest.write(block, to);
-            ByteBuffer number = ByteBuffer.allocate(8);
-            number.putLong(0, value);
-            while (number.hasRemaining()) at += rest.write(number, at);
+            rest.truncate(to);
+            ByteBuffer b = ByteBuffer.wrap(over);
+            while (b.hasRemaining()) at += rest.write(b, at);
         }
     }
 

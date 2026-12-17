@@ -189,10 +189,8 @@ public final class Recorder {
         savingReplay = true;
         long end = ring.next();
         long from = end == 0 ? PacketRing.NONE
-            : ring.pinFrom(
-                REPLAY,
-                settings.replayBytes > 0 ? Long.MIN_VALUE
-                    : ring.tag(end - 1) - (long) settings.replaySeconds * settings.video.fps);
+            : settings.replayBytes > 0 ? ring.pinLast(REPLAY, settings.replayBytes)
+                : ring.pinFrom(REPLAY, ring.tag(end - 1) - (long) settings.replaySeconds * settings.video.fps);
         if (from == PacketRing.NONE) {
             savingReplay = false;
             say.accept("Nothing in the replay buffer yet");
@@ -301,6 +299,8 @@ public final class Recorder {
         long most = usableMemory();
         // With a set length the size is not known yet; the buffer only fills as far as that length needs.
         long bytes = !settings.replay ? WRITE_BUFFER : bySize ? Math.max(settings.replayBytes, 64L << 20) : most;
+        // Room for what happens while a replay is being written.
+        if (bySize) bytes = Math.max(bytes, Math.min(bytes + bytes / 2, most));
         int pictures = !settings.replay ? 32768 : bySize ? 1 << 20 : (settings.replaySeconds + 15) * v.fps;
         // Without free memory Windows moves the game's own to the disk, and the game freezes for seconds at a time.
         if (bytes > most) {
@@ -491,7 +491,11 @@ public final class Recorder {
             File file = null;
             try {
                 file = name();
-                try (Mp4Writer w = new Mp4Writer(file, settings.video, encoder.header, pin == REPLAY)) {
+                try (Mp4Writer w = new Mp4Writer(
+                    file,
+                    settings.video,
+                    encoder.header,
+                    () -> pin == REPLAY && !ring.nearlyFull())) {
                     out = w;
                     write(w);
                 }
@@ -530,14 +534,37 @@ public final class Recorder {
         }
 
         private void write(Mp4Writer w) throws IOException, InterruptedException {
-            for (long n = from; n < end; n++) {
-                while (!ring.await(n, 200)) if (n >= end) return;
-                if (n >= end) return;
-                w.add(ring.data(n), ring.tag(n), ring.key(n));
-                ring.pin(pin, n + 1);
-                lastWrite = System.nanoTime();
+            int most = Math.max(1, settings.video.fps / 2);
+            int[] sizes = new int[most];
+            long[] times = new long[most];
+            boolean[] keys = new boolean[most];
+            for (long n = from; n < end;) {
+                // Half a second at a time, and the picture after it, which tells how long the last one lasts.
+                int count = 0;
+                long bytes = 0;
+                while (count < most && bytes < 16 << 20 && n + count < end) {
+                    long at = n + count;
+                    if (!ring.await(at, 200)) {
+                        // Never wait for more while holding on to some: the buffer may be full of them.
+                        if (count > 0) break;
+                        continue;
+                    }
+                    sizes[count] = ring.size(at);
+                    times[count] = ring.tag(at);
+                    keys[count] = ring.key(at);
+                    bytes += sizes[count++];
+                }
+                if (count == 0) return;
+                long next = n + count < end && ring.await(n + count, 200) ? ring.tag(n + count) : times[count - 1] + 1;
+                w.fragment(sizes, times, keys, count, next);
+                for (int i = 0; i < count; i++, n++) {
+                    w.add(ring.data(n), times[i], keys[i]);
+                    ring.pin(pin, n + 1);
+                    lastWrite = System.nanoTime();
+                }
+                w.endFragment();
                 behind = Math.max(behind, ring.behind(pin));
-                if (n % 512 == 0 && settings.folder.getUsableSpace() < KEEP_FREE) {
+                if (settings.folder.getUsableSpace() < KEEP_FREE) {
                     say.accept("The disk is nearly full: the recording was ended");
                     return;
                 }

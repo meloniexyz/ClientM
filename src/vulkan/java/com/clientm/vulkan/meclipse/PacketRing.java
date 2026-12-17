@@ -18,21 +18,32 @@ final class PacketRing {
 
     static final long NONE = Long.MAX_VALUE;
 
-    private final long base, capacity;
+    /** The memory is handed out in pieces of this size, in any order; a picture is always in one piece. */
+    private static final int CHUNK = 16 << 20;
+
+    private final long base;
+    private final int chunks;
+    private final java.util.BitSet free = new java.util.BitSet();
+    private final int[] pictures;
+    /** The chunk being filled, and how far. */
+    private int current = -1, filled;
+    /** Bytes of all pictures there are. */
+    private long held;
     private final boolean startCodes;
     private final int mask;
     private final long[] position, tags;
     private final int[] sizes;
     private final boolean[] keys;
-    /** Where the next picture goes; grows forever, its place in memory is this modulo the capacity. */
-    private long writeAt;
     private long first, next;
     private final long[] pins = { NONE, NONE };
 
     /** @param startCodes whether pictures come as units with start codes (not AV1) */
     PacketRing(long capacity, int maxPictures, boolean startCodes) {
         this.startCodes = startCodes;
-        this.capacity = capacity;
+        chunks = (int) Math.max(4, capacity / CHUNK);
+        capacity = (long) chunks * CHUNK;
+        pictures = new int[chunks];
+        free.set(0, chunks);
         base = MemoryUtil.nmemAlloc(capacity);
         if (base == 0)
             throw new IllegalStateException("Not enough free memory for a " + (capacity >> 20) + " MB buffer");
@@ -54,35 +65,39 @@ final class PacketRing {
         int n = data.remaining();
         // Every start code becomes 4 bytes; they are 3 or 4 bytes long, and there are only a few.
         int room = n + 64;
-        if (room > capacity) return false;
-        long at = writeAt;
-        long inBlock = at % capacity;
-        // Start over at the front when the end is reached, or sooner when a good part of it is free again: memory is
-        // only used as far as the pictures that are kept need it.
-        boolean sooner = first < next && writeAt / capacity == position[(int) (first & mask)] / capacity
-            && position[(int) (first & mask)] % capacity > Math.max(room, inBlock / 3);
-        if (inBlock + room > capacity || sooner) at += (capacity - inBlock) % capacity;
+        if (room > CHUNK) return false;
         long pinned = Math.min(pins[0], pins[1]);
-        while (first < next && (at + room - position[(int) (first & mask)] > capacity || next - first > mask
-            || tags[(int) (first & mask)] < oldest)) {
-            if (first >= pinned) {
-                boolean needed = at + room - position[(int) (first & mask)] > capacity || next - first > mask;
-                if (needed) return false;
-                break;
-            }
-            first++;
+        while (first < next && first < pinned && (tags[(int) (first & mask)] < oldest || next - first > mask)) drop();
+        if (next - first > mask) return false;
+        if (current < 0 || filled + room > CHUNK) {
+            while (free.isEmpty() && first < next && first < pinned) drop();
+            if (free.isEmpty()) return false;
+            int old = current;
+            // The lowest one, so memory is only touched as far as it is needed.
+            current = free.nextSetBit(0);
+            free.clear(current);
+            filled = 0;
+            if (old >= 0 && pictures[old] == 0) free.set(old);
         }
-        // Nothing is kept or waiting: start over at the front, so memory is only used as far as it is needed.
-        if (first == next) at += (capacity - at % capacity) % capacity;
         int i = (int) (next & mask);
-        position[i] = at;
-        sizes[i] = startCodes ? store(data, base + at % capacity) : copy(data, base + at % capacity);
+        position[i] = (long) current * CHUNK + filled;
+        sizes[i] = startCodes ? store(data, base + position[i]) : copy(data, base + position[i]);
         tags[i] = tag;
         keys[i] = key;
-        writeAt = at + sizes[i];
+        filled += sizes[i];
+        held += sizes[i];
+        pictures[current]++;
         next++;
         notifyAll();
         return true;
+    }
+
+    /** Forgets the oldest picture; its chunk can be used again once all pictures in it are gone. */
+    private void drop() {
+        int i = (int) (first & mask), chunk = (int) (position[i] / CHUNK);
+        held -= sizes[i];
+        first++;
+        if (--pictures[chunk] == 0 && chunk != current) free.set(chunk);
     }
 
     /** Copies an AV1 picture, without the delimiter before it, which MP4 does not want. */
@@ -158,8 +173,30 @@ final class PacketRing {
         return found;
     }
 
+    /** The same for a replay of a set size: the first key frame after which no more than that many bytes follow. */
+    synchronized long pinLast(int who, long most) {
+        long found = NONE, bytes = 0;
+        for (long i = next - 1; i >= first; i--) {
+            int k = (int) (i & mask);
+            bytes += sizes[k];
+            if (bytes > most && found != NONE) break;
+            if (keys[k]) found = i;
+        }
+        pins[who] = found;
+        return found;
+    }
+
+    /** Less than a quarter is left for new pictures. */
+    synchronized boolean nearlyFull() {
+        return free.cardinality() < chunks / 4;
+    }
+
     synchronized boolean key(long number) {
         return keys[(int) (number & mask)];
+    }
+
+    synchronized int size(long number) {
+        return sizes[(int) (number & mask)];
     }
 
     synchronized long tag(long number) {
@@ -169,7 +206,7 @@ final class PacketRing {
     /** A pinned picture's bytes. */
     synchronized ByteBuffer data(long number) {
         int i = (int) (number & mask);
-        return MemoryUtil.memByteBuffer(base + position[i] % capacity, sizes[i]);
+        return MemoryUtil.memByteBuffer(base + position[i], sizes[i]);
     }
 
     /** Bytes per frame of the chosen rate, over all pictures there are; 0 while there are too few to tell. */
@@ -183,7 +220,7 @@ final class PacketRing {
     }
 
     synchronized long usedBytes() {
-        return first == next ? 0 : writeAt - position[(int) (first & mask)];
+        return held;
     }
 
     /** How many pictures wait to be written by the one holding this pin. */
