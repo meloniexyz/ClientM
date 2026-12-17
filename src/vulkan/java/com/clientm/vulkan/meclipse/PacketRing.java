@@ -29,7 +29,7 @@ final class PacketRing {
     private int current = -1, filled;
     /** Bytes of all pictures there are. */
     private long held;
-    private final boolean startCodes;
+    private final boolean startCodes, slices;
     private final int mask;
     private final long[] position, tags;
     private final int[] sizes;
@@ -37,8 +37,12 @@ final class PacketRing {
     private long first, next;
     private final long[] pins = { NONE, NONE };
 
-    /** @param startCodes whether pictures come as units with start codes (not AV1) */
-    PacketRing(long capacity, int maxPictures, boolean startCodes) {
+    /**
+     * @param startCodes whether pictures come as units with start codes (not AV1)
+     * @param slices     whether a picture can be in several units, so that all of it has to be searched
+     */
+    PacketRing(long capacity, int maxPictures, boolean startCodes, boolean slices) {
+        this.slices = slices;
         this.startCodes = startCodes;
         chunks = (int) Math.max(4, capacity / CHUNK);
         capacity = (long) chunks * CHUNK;
@@ -64,7 +68,7 @@ final class PacketRing {
     synchronized boolean put(ByteBuffer data, boolean key, long tag, long oldest) {
         int n = data.remaining();
         // Every start code becomes 4 bytes; they are 3 or 4 bytes long, and there are only a few.
-        int room = n + 64;
+        int room = n + (slices ? 1024 : 64);
         if (room > CHUNK) return false;
         long pinned = Math.min(pins[0], pins[1]);
         while (first < next && first < pinned && (tags[(int) (first & mask)] < oldest || next - first > mask)) drop();
@@ -81,7 +85,7 @@ final class PacketRing {
         }
         int i = (int) (next & mask);
         position[i] = (long) current * CHUNK + filled;
-        sizes[i] = startCodes ? store(data, base + position[i]) : copy(data, base + position[i]);
+        sizes[i] = startCodes ? store(data, base + position[i], slices) : copy(data, base + position[i]);
         tags[i] = tag;
         keys[i] = key;
         filled += sizes[i];
@@ -113,17 +117,23 @@ final class PacketRing {
     }
 
     /** Copies start-code separated units as length-prefixed ones; returns the bytes written. */
-    private static int store(ByteBuffer data, long to) {
+    private static int store(ByteBuffer data, long to, boolean slices) {
         long from = MemoryUtil.memAddress(data);
         int n = data.remaining(), out = 0;
         int unit = startCode(from, n, 0, 8);
         if (unit < 0) throw new IllegalStateException("The encoder returned no start code");
         while (unit < n) {
             // Small units (if any) come first; the picture itself is the last one and is not searched.
-            int after = startCode(from, n, unit, 64);
+            int after = startCode(from, n, unit, slices ? n : 64);
             int end = after < 0 ? n : after - 3;
             if (after >= 0 && end > unit && MemoryUtil.memGetByte(from + end - 1) == 0) end--;
-            int size = end - unit;
+            int size = end - unit, type = MemoryUtil.memGetByte(from + unit) & 31;
+            if (slices && type >= 7 && type <= 9) {
+                // Headers are in the file's own table.
+                unit = after;
+                if (after < 0) break;
+                continue;
+            }
             MemoryUtil.memPutInt(to + out, Integer.reverseBytes(size));
             MemoryUtil.memCopy(from + unit, to + out + 4, size);
             out += 4 + size;

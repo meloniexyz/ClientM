@@ -105,9 +105,10 @@ public class MeClipseModule extends Module {
 
         tab(
             1,
-            new ChoiceSetting("encoder", "Encoder", 0, "Automatic", "H.264", "H.265", "AV1"),
-            "All of them run on the graphics card. H.264 is the fastest and opens everywhere. H.265 and AV1 make "
-                + "smaller files, but need a newer card and some programs cannot open them.");
+            new ChoiceSetting("encoder", "Encoder", 0, "Automatic", "H.264", "H.265", "AV1", "CPU (H.264)"),
+            "H.264, H.265 and AV1 run on the graphics card. H.264 is the fastest and opens everywhere; the other two "
+                + "make smaller files, but some programs cannot open them. CPU is for cards that have none of them: "
+                + "it costs game FPS and manages about 60 to 120 FPS.");
         tab(
             1,
             new InfoSetting("encoders", "Your graphics card has", MeClipseModule::encoders),

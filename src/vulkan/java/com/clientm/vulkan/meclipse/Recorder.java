@@ -51,6 +51,8 @@ public final class Recorder {
         public boolean saveQuality = true;
         public int canvasWidth, canvasHeight, filter;
         public boolean replay;
+        /** Encode on the processor instead of the graphics card. */
+        public boolean cpu;
         public int replaySeconds = 30;
         public long replayBytes = 512L << 20;
         public File folder;
@@ -79,7 +81,7 @@ public final class Recorder {
     private final Consumer<String> say;
     private final Thread thread;
 
-    private VideoEncoder encoder;
+    private PictureEncoder encoder;
     private FrameConverter converter;
     private RecordingDot dot;
     private ScreenMessage message;
@@ -287,6 +289,7 @@ public final class Recorder {
 
     private void run() {
         LOG.info("Memory of the game kept in place: {}", GameMemory.hold());
+        if (settings.cpu) Com.enter();
         try {
             open();
             loop();
@@ -297,6 +300,7 @@ public final class Recorder {
             ready = false;
             closing = true;
             release();
+            if (settings.cpu) Com.leave();
             GameMemory.release();
             ALIVE.remove(thread);
         }
@@ -304,11 +308,13 @@ public final class Recorder {
 
     private void open() {
         VideoEncoder.Config v = settings.video;
-        encoder = new VideoEncoder(gpu, device, encodeFamily, new int[] { gameFamily }, v);
+        encoder = settings.cpu ? new CpuEncoder(gpu, device, v)
+            : new VideoEncoder(gpu, device, encodeFamily, new int[] { gameFamily }, v);
         converter = new FrameConverter(
             gpu,
             device,
             encoder,
+            v,
             settings.canvasWidth,
             settings.canvasHeight,
             settings.filter);
@@ -330,7 +336,7 @@ public final class Recorder {
                     + " Closing other programs helps");
         }
         bufferSize = bytes;
-        ring = new PacketRing(bytes, pictures, v.codec != VideoEncoder.Codec.AV1);
+        ring = new PacketRing(bytes, pictures, v.codec != VideoEncoder.Codec.AV1, settings.cpu);
         try (MemoryStack stack = stackPush()) {
             VkSemaphoreTypeCreateInfo type = VkSemaphoreTypeCreateInfo.calloc(stack)
                 .sType$Default()
@@ -347,13 +353,13 @@ public final class Recorder {
                 throw new IllegalStateException("Could not create a semaphore (Vulkan error " + r + ")");
             timeline = p.get(0);
         }
-        for (int i = 0; i < encoder.inputImages.length; i++) free.add(i);
+        for (int i = 0; i < encoder.inputs(); i++) free.add(i);
         startedAt = System.nanoTime();
         if (settings.sound.any()) sound = new Sound(settings.sound, startedAt, say);
         ready = true;
         LOG.info(
             "Ready: {} {}x{} at {} FPS, {}{}, {}",
-            v.codec.label,
+            settings.cpu ? "H.264 (CPU)" : v.codec.label,
             v.width,
             v.height,
             v.fps,
@@ -533,7 +539,7 @@ public final class Recorder {
                 try (Mp4Writer w = new Mp4Writer(
                     file,
                     settings.video,
-                    encoder.header,
+                    encoder.header(),
                     () -> pin == REPLAY && !ring.nearlyFull(),
                     sound == null ? new java.util.ArrayList<>() : sound.tracks(),
                     ring.tag(from))) {

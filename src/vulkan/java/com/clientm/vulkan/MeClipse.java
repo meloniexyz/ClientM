@@ -28,13 +28,18 @@ public final class MeClipse {
     private static Map<String, Object> running;
     private static final ConcurrentLinkedQueue<String> messages = new ConcurrentLinkedQueue<>();
 
+    private static final boolean WINDOWS = System.getProperty("os.name", "")
+        .startsWith("Windows");
+    /** The encoder choice after the graphics card's own ones. */
+    private static final int CPU = VideoEncoder.Codec.values().length + 1;
+
     private MeClipse() {}
 
     /** Why recording is not possible here, or null when it is. */
     public static String problem() {
         VulkanDevice d = VulkanGate.device();
         if (!VulkanGate.isEngaged() || d == null) return "MeClipse needs ClientM's Vulkan renderer";
-        if (d.encoder() == null) return "This graphics card or its driver cannot record from Vulkan";
+        if (d.encoder() == null && !WINDOWS) return "This graphics card or its driver cannot record from Vulkan";
         return null;
     }
 
@@ -83,7 +88,8 @@ public final class MeClipse {
         s.video.width = Math.max(160, w > 0 ? w : cw) & ~1;
         s.video.height = Math.max(64, h > 0 ? h : ch) & ~1;
         s.video.fps = Math.max(1, number("fps"));
-        s.video.codec = codec(number("encoder"), d.encoder());
+        s.cpu = WINDOWS && (d.encoder() == null || number("encoder") == CPU);
+        if (!s.cpu) s.video.codec = codec(number("encoder"), d.encoder());
         s.video.rate = VideoEncoder.Rate.values()[number("rate")];
         s.video.qp = number("cq");
         s.video.bitrate = number("bitrate") * 1_000_000L;
@@ -111,7 +117,7 @@ public final class MeClipse {
             d.physicalDevice(),
             d.vk(),
             d.queueFamily(),
-            d.encoder().family,
+            d.encoder() == null ? d.queueFamily() : d.encoder().family,
             VulkanDevice.DEVICE_LOCK,
             s,
             record,
@@ -122,7 +128,7 @@ public final class MeClipse {
     private static VideoEncoder.Codec codec(int choice, VideoEncoder.Support can) {
         VideoEncoder.Codec best = can.codecs.iterator()
             .next();
-        if (choice == 0) return best;
+        if (choice == 0 || choice == CPU) return best;
         VideoEncoder.Codec wish = VideoEncoder.Codec.values()[choice - 1];
         if (can.codecs.contains(wish)) return wish;
         messages.add("This graphics card cannot encode " + wish.label + ", so " + best.label + " is used");
@@ -133,6 +139,8 @@ public final class MeClipse {
     public static String encoders() {
         String problem = problem();
         if (problem != null) return problem;
+        if (VulkanGate.device()
+            .encoder() == null) return "None (the CPU is used)";
         StringBuilder all = new StringBuilder();
         for (VideoEncoder.Codec c : VulkanGate.device()
             .encoder().codecs)

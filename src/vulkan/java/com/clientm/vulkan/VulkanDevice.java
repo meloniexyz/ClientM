@@ -444,7 +444,7 @@ final class VulkanDevice {
         VkPhysicalDeviceVulkan12Features v12 = VkPhysicalDeviceVulkan12Features.calloc(stack)
             .sType$Default()
             .drawIndirectCount(true)
-            .timelineSemaphore(video)
+            .timelineSemaphore(true)
             .pNext(v13.address());
         VkPhysicalDeviceVulkan11Features v11 = VkPhysicalDeviceVulkan11Features.calloc(stack)
             .sType$Default()

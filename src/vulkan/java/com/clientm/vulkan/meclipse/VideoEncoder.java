@@ -18,6 +18,7 @@ import org.lwjgl.system.MemoryStack;
 import org.lwjgl.system.MemoryUtil;
 import org.lwjgl.vulkan.VkBindVideoSessionMemoryInfoKHR;
 import org.lwjgl.vulkan.VkBufferCreateInfo;
+import org.lwjgl.vulkan.VkBufferImageCopy;
 import org.lwjgl.vulkan.VkCommandBuffer;
 import org.lwjgl.vulkan.VkCommandBufferAllocateInfo;
 import org.lwjgl.vulkan.VkCommandBufferBeginInfo;
@@ -27,6 +28,7 @@ import org.lwjgl.vulkan.VkDevice;
 import org.lwjgl.vulkan.VkExtensionProperties;
 import org.lwjgl.vulkan.VkFenceCreateInfo;
 import org.lwjgl.vulkan.VkImageCreateInfo;
+import org.lwjgl.vulkan.VkImageMemoryBarrier;
 import org.lwjgl.vulkan.VkImageMemoryBarrier2;
 import org.lwjgl.vulkan.VkImageViewCreateInfo;
 import org.lwjgl.vulkan.VkMemoryAllocateInfo;
@@ -67,7 +69,7 @@ import me.eigenraven.lwjgl3ify.api.Lwjgl3Aware;
  * thread submits and collects.
  */
 @Lwjgl3Aware
-public final class VideoEncoder {
+public final class VideoEncoder extends PictureEncoder {
 
     /** The formats, in the order "Automatic" prefers them: H.264 is the fastest and opens everywhere. */
     public enum Codec {
@@ -251,6 +253,65 @@ public final class VideoEncoder {
         } finally {
             if (!done) destroy();
         }
+    }
+
+    @Override
+    int codedWidth() {
+        return codedWidth;
+    }
+
+    @Override
+    int codedHeight() {
+        return codedHeight;
+    }
+
+    @Override
+    int inputs() {
+        return inputImages.length;
+    }
+
+    @Override
+    byte[] header() {
+        return header;
+    }
+
+    /** The picture ends up in TRANSFER_DST layout. */
+    @Override
+    void fill(MemoryStack stack, VkCommandBuffer cmd, long buffer, int input) {
+        VkImageMemoryBarrier.Buffer fresh = VkImageMemoryBarrier.calloc(1, stack);
+        fresh.get(0)
+            .sType$Default()
+            .dstAccessMask(VK_ACCESS_TRANSFER_WRITE_BIT)
+            .oldLayout(VK_IMAGE_LAYOUT_UNDEFINED)
+            .newLayout(VK_IMAGE_LAYOUT_TRANSFER_DST_OPTIMAL)
+            .srcQueueFamilyIndex(VK_QUEUE_FAMILY_IGNORED)
+            .dstQueueFamilyIndex(VK_QUEUE_FAMILY_IGNORED)
+            .image(inputImages[input])
+            .subresourceRange()
+            .aspectMask(VK_IMAGE_ASPECT_COLOR_BIT)
+            .levelCount(1)
+            .layerCount(1);
+        vkCmdPipelineBarrier(
+            cmd,
+            VK_PIPELINE_STAGE_TOP_OF_PIPE_BIT,
+            VK_PIPELINE_STAGE_TRANSFER_BIT,
+            0,
+            null,
+            null,
+            fresh);
+        VkBufferImageCopy.Buffer copy = VkBufferImageCopy.calloc(2, stack);
+        for (int i = 0; i < 2; i++) {
+            int half = i == 1 && !config.yuv444 ? 2 : 1;
+            copy.get(i)
+                .bufferOffset(i == 0 ? 0 : (long) codedWidth * codedHeight)
+                .imageSubresource()
+                .aspectMask(i == 0 ? VK_IMAGE_ASPECT_PLANE_0_BIT : VK_IMAGE_ASPECT_PLANE_1_BIT)
+                .layerCount(1);
+            copy.get(i)
+                .imageExtent()
+                .set(codedWidth / half, codedHeight / half, 1);
+        }
+        vkCmdCopyBufferToImage(cmd, buffer, inputImages[input], VK_IMAGE_LAYOUT_TRANSFER_DST_OPTIMAL, copy);
     }
 
     private static int[] withFamily(int[] all, int extra) {
@@ -554,6 +615,7 @@ public final class VideoEncoder {
     }
 
     /** True when {@link #encode} can take a picture right now. */
+    @Override
     public boolean ready() {
         giveBack();
         return !free.isEmpty();
@@ -564,6 +626,7 @@ public final class VideoEncoder {
     }
 
     /** The next picture starts a new key frame. */
+    @Override
     public void requestKey() {
         forceKey = true;
     }
@@ -575,6 +638,7 @@ public final class VideoEncoder {
      * @param wait      a semaphore that is signalled when the picture is written, or 0
      * @param waitValue the value to wait for when it is a timeline semaphore, else 0
      */
+    @Override
     public void encode(int input, long tag, long wait, long waitValue) {
         giveBack();
         int index = free.remove();
@@ -748,6 +812,7 @@ public final class VideoEncoder {
     }
 
     /** The oldest finished picture, in order, or null when none is finished within the time. */
+    @Override
     public Packet collect(long timeoutNanos) {
         giveBack();
         if (busy.isEmpty()) return null;
@@ -785,6 +850,7 @@ public final class VideoEncoder {
     }
 
     /** Frees everything; the graphics card must be done with the input pictures. */
+    @Override
     public void destroy() {
         if (!busy.isEmpty()) vkQueueWaitIdle(queue);
         for (Slot s : slots) {

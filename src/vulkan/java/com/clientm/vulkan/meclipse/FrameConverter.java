@@ -10,7 +10,6 @@ import java.nio.LongBuffer;
 import org.lwjgl.system.MemoryStack;
 import org.lwjgl.util.shaderc.Shaderc;
 import org.lwjgl.vulkan.VkBufferCreateInfo;
-import org.lwjgl.vulkan.VkBufferImageCopy;
 import org.lwjgl.vulkan.VkCommandBuffer;
 import org.lwjgl.vulkan.VkComputePipelineCreateInfo;
 import org.lwjgl.vulkan.VkDescriptorBufferInfo;
@@ -18,7 +17,6 @@ import org.lwjgl.vulkan.VkDescriptorImageInfo;
 import org.lwjgl.vulkan.VkDescriptorSetLayoutBinding;
 import org.lwjgl.vulkan.VkDescriptorSetLayoutCreateInfo;
 import org.lwjgl.vulkan.VkDevice;
-import org.lwjgl.vulkan.VkImageMemoryBarrier;
 import org.lwjgl.vulkan.VkMemoryAllocateInfo;
 import org.lwjgl.vulkan.VkMemoryBarrier;
 import org.lwjgl.vulkan.VkMemoryRequirements;
@@ -94,7 +92,8 @@ final class FrameConverter {
     private static final int PUSH = 56;
 
     private final VkDevice device;
-    private final VideoEncoder encoder;
+    private final PictureEncoder encoder;
+    private final VideoEncoder.Config config;
     private final int canvasWidth, canvasHeight;
     /** 0: smooth, 1: area (best when shrinking), 2: sharp pixels. */
     private final int filter;
@@ -102,15 +101,16 @@ final class FrameConverter {
     private final long bufferSize;
 
     /** @param canvasWidth the shape the game's picture is fitted into; 0 for the picture's own */
-    FrameConverter(VkPhysicalDevice gpu, VkDevice device, VideoEncoder encoder, int canvasWidth, int canvasHeight,
-        int filter) {
+    FrameConverter(VkPhysicalDevice gpu, VkDevice device, PictureEncoder encoder, VideoEncoder.Config config,
+        int canvasWidth, int canvasHeight, int filter) {
         this.device = device;
         this.encoder = encoder;
+        this.config = config;
         this.canvasWidth = canvasWidth;
         this.canvasHeight = canvasHeight;
         this.filter = filter;
-        long pixels = (long) encoder.codedWidth * encoder.codedHeight;
-        bufferSize = encoder.config.yuv444 ? pixels * 3 : pixels * 3 / 2;
+        long pixels = (long) encoder.codedWidth() * encoder.codedHeight();
+        bufferSize = config.yuv444 ? pixels * 3 : pixels * 3 / 2;
         boolean done = false;
         try {
             create(gpu);
@@ -255,13 +255,12 @@ final class FrameConverter {
     }
 
     /**
-     * Records the conversion into an input picture of the encoder, which ends up in TRANSFER_DST layout.
+     * Records the conversion into an input picture of the encoder.
      *
      * @param view    the game's picture, in GENERAL layout
      * @param topDown false when its first row is the bottom one, as in OpenGL
      */
     void record(VkCommandBuffer cmd, long view, int width, int height, boolean topDown, int input) {
-        VideoEncoder.Config c = encoder.config;
         try (MemoryStack stack = stackPush()) {
             barrier(
                 stack,
@@ -294,7 +293,7 @@ final class FrameConverter {
                 .pBufferInfo(storage);
             vkCmdPushDescriptorSetKHR(cmd, VK_PIPELINE_BIND_POINT_COMPUTE, layout, 0, writes);
             vkCmdPushConstants(cmd, layout, VK_SHADER_STAGE_COMPUTE_BIT, 0, constants(stack, width, height, topDown));
-            vkCmdDispatch(cmd, (encoder.codedWidth / 4 + 7) / 8, (encoder.codedHeight / 2 + 7) / 8, 1);
+            vkCmdDispatch(cmd, (encoder.codedWidth() / 4 + 7) / 8, (encoder.codedHeight() / 2 + 7) / 8, 1);
             barrier(
                 stack,
                 cmd,
@@ -303,45 +302,12 @@ final class FrameConverter {
                 VK_PIPELINE_STAGE_ALL_COMMANDS_BIT,
                 VK_ACCESS_MEMORY_READ_BIT | VK_ACCESS_MEMORY_WRITE_BIT);
 
-            VkImageMemoryBarrier.Buffer fresh = VkImageMemoryBarrier.calloc(1, stack);
-            fresh.get(0)
-                .sType$Default()
-                .dstAccessMask(VK_ACCESS_TRANSFER_WRITE_BIT)
-                .oldLayout(VK_IMAGE_LAYOUT_UNDEFINED)
-                .newLayout(VK_IMAGE_LAYOUT_TRANSFER_DST_OPTIMAL)
-                .srcQueueFamilyIndex(VK_QUEUE_FAMILY_IGNORED)
-                .dstQueueFamilyIndex(VK_QUEUE_FAMILY_IGNORED)
-                .image(encoder.inputImages[input])
-                .subresourceRange()
-                .aspectMask(VK_IMAGE_ASPECT_COLOR_BIT)
-                .levelCount(1)
-                .layerCount(1);
-            vkCmdPipelineBarrier(
-                cmd,
-                VK_PIPELINE_STAGE_TOP_OF_PIPE_BIT,
-                VK_PIPELINE_STAGE_TRANSFER_BIT,
-                0,
-                null,
-                null,
-                fresh);
-            VkBufferImageCopy.Buffer copy = VkBufferImageCopy.calloc(2, stack);
-            for (int i = 0; i < 2; i++) {
-                int half = i == 1 && !c.yuv444 ? 2 : 1;
-                copy.get(i)
-                    .bufferOffset(i == 0 ? 0 : (long) encoder.codedWidth * encoder.codedHeight)
-                    .imageSubresource()
-                    .aspectMask(i == 0 ? VK_IMAGE_ASPECT_PLANE_0_BIT : VK_IMAGE_ASPECT_PLANE_1_BIT)
-                    .layerCount(1);
-                copy.get(i)
-                    .imageExtent()
-                    .set(encoder.codedWidth / half, encoder.codedHeight / half, 1);
-            }
-            vkCmdCopyBufferToImage(cmd, buffer, encoder.inputImages[input], VK_IMAGE_LAYOUT_TRANSFER_DST_OPTIMAL, copy);
+            encoder.fill(stack, cmd, buffer, input);
         }
     }
 
     private ByteBuffer constants(MemoryStack stack, int width, int height, boolean topDown) {
-        VideoEncoder.Config c = encoder.config;
+        VideoEncoder.Config c = config;
         // The game's picture is fitted into the canvas, the canvas into the output; what is left over stays black.
         float cw = canvasWidth > 0 ? canvasWidth : width, ch = canvasHeight > 0 ? canvasHeight : height;
         float toOutput = Math.min(c.width / cw, c.height / ch);
@@ -353,8 +319,8 @@ final class FrameConverter {
             .putFloat(Math.round((c.height - h) / 2))
             .putFloat(w)
             .putFloat(h)
-            .putInt(encoder.codedWidth)
-            .putInt(encoder.codedHeight)
+            .putInt(encoder.codedWidth())
+            .putInt(encoder.codedHeight())
             .putInt(c.width)
             .putInt(c.height)
             .putInt(topDown ? 0 : 1)
