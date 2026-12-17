@@ -34,14 +34,27 @@ final class ScreenMessage {
     private int place;
     private volatile int shownPlace, shownWidth;
     private volatile long until;
+    private boolean destroyed;
+
+    private static final java.util.concurrent.ExecutorService PAINTER = java.util.concurrent.Executors
+        .newSingleThreadExecutor(r -> {
+            Thread t = new Thread(r, "ClientM MeClipse message");
+            t.setDaemon(true);
+            return t;
+        });
 
     ScreenMessage(VkPhysicalDevice gpu, VkDevice device) {
         // Four places, each with both orders of the colours.
         buffer = new HostBuffer(gpu, device, BYTES * 8L);
     }
 
-    /** Any thread. */
-    synchronized void show(String text) {
+    /** Any thread; drawing the text takes longer than a frame, so it happens on a thread of its own. */
+    void show(String text) {
+        PAINTER.execute(() -> paint(text));
+    }
+
+    private synchronized void paint(String text) {
+        if (destroyed) return;
         BufferedImage image = new BufferedImage(WIDTH, HEIGHT, BufferedImage.TYPE_INT_RGB);
         Graphics2D g = image.createGraphics();
         g.setRenderingHint(RenderingHints.KEY_TEXT_ANTIALIASING, RenderingHints.VALUE_TEXT_ANTIALIAS_ON);
@@ -88,7 +101,8 @@ final class ScreenMessage {
         }
     }
 
-    void destroy() {
+    synchronized void destroy() {
+        destroyed = true;
         buffer.destroy();
     }
 }
