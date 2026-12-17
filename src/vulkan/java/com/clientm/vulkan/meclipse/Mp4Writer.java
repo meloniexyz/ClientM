@@ -5,8 +5,6 @@ import java.io.Closeable;
 import java.io.File;
 import java.io.IOException;
 import java.nio.ByteBuffer;
-import java.nio.channels.FileChannel;
-import java.nio.file.StandardOpenOption;
 import java.util.Arrays;
 
 /**
@@ -16,10 +14,9 @@ import java.util.Arrays;
 final class Mp4Writer implements Closeable {
 
     final File file;
-    private final FileChannel out;
+    private final DirectFile out;
     private final VideoEncoder.Config config;
     private final byte[] header;
-    private long at;
     private final long mdatAt;
     private int count;
     private int[] sizes = new int[4096];
@@ -31,7 +28,7 @@ final class Mp4Writer implements Closeable {
         this.file = file;
         this.config = config;
         this.header = header;
-        out = FileChannel.open(file.toPath(), StandardOpenOption.CREATE_NEW, StandardOpenOption.WRITE);
+        out = new DirectFile(file);
         Box ftyp = new Box("ftyp");
         ftyp.text("isom")
             .i32(0x200)
@@ -39,14 +36,10 @@ final class Mp4Writer implements Closeable {
             .text("iso2")
             .text("avc1")
             .text("mp41");
-        write(ByteBuffer.wrap(ftyp.bytes()));
-        mdatAt = at;
+        out.write(ByteBuffer.wrap(ftyp.bytes()));
+        mdatAt = out.size();
         // A 64-bit length, filled in at the end.
-        write(ByteBuffer.wrap(new byte[] { 0, 0, 0, 1, 'm', 'd', 'a', 't', 0, 0, 0, 0, 0, 0, 0, 0 }));
-    }
-
-    private void write(ByteBuffer data) throws IOException {
-        while (data.hasRemaining()) at += out.write(data);
+        out.write(ByteBuffer.wrap(new byte[] { 0, 0, 0, 1, 'm', 'd', 'a', 't', 0, 0, 0, 0, 0, 0, 0, 0 }));
     }
 
     void add(ByteBuffer data, long time, boolean key) throws IOException {
@@ -59,7 +52,7 @@ final class Mp4Writer implements Closeable {
         sizes[count] = data.remaining();
         times[count] = time;
         keys[count] = key;
-        write(data);
+        out.write(data);
         count++;
     }
 
@@ -68,7 +61,7 @@ final class Mp4Writer implements Closeable {
     }
 
     long bytes() {
-        return at;
+        return out.size();
     }
 
     /** Length of the video so far, in frames of the chosen rate. */
@@ -81,11 +74,9 @@ final class Mp4Writer implements Closeable {
     public void close() throws IOException {
         try {
             if (count > 0) {
-                long end = at;
-                write(ByteBuffer.wrap(moov().bytes()));
-                ByteBuffer size = ByteBuffer.allocate(8);
-                size.putLong(0, end - mdatAt);
-                out.write(size, mdatAt + 8);
+                long end = out.size();
+                out.write(ByteBuffer.wrap(moov().bytes()));
+                out.finish(mdatAt + 8, end - mdatAt);
             }
         } finally {
             out.close();

@@ -546,6 +546,7 @@ public final class ScreenshotTour {
         if (secs >= WARMUP && frames < frameNanos.length)
             frameNanos[frames++] = (int) Math.min(Integer.MAX_VALUE, now - lastFrame);
         lastFrame = now;
+        watched = now;
         // CLIENTM_BENCH_SHOT=seconds: one screenshot that far into the benchmark (to compare renderers).
         String shotAt = System.getenv("CLIENTM_BENCH_SHOT");
         if (shotAt != null && !benchShot && secs >= Float.parseFloat(shotAt)) {
@@ -1211,7 +1212,120 @@ public final class ScreenshotTour {
         }
     }
 
+    /**
+     * CLIENTM_MECLIPSE="fps=600,cq=20,replay=1": switches MeClipse on with these settings (by id) and records the
+     * benchmark; CLIENTM_TOUR=meclipse uses it too.
+     */
+    private static final String RECORD = System.getenv("CLIENTM_MECLIPSE");
+
+    /** When the benchmark's last frame started, for {@link #watchStalls}. */
+    private volatile long watched;
+
+    /** CLIENTM_STALLS=ms: logs what every busy thread is doing when a benchmark frame takes longer than that. */
+    private void watchStalls() {
+        String ms = System.getenv("CLIENTM_STALLS");
+        if (ms == null) return;
+        long limit = Long.parseLong(ms) * 1_000_000L;
+        Thread t = new Thread(() -> {
+            long told = 0, checked = System.nanoTime();
+            while (true) {
+                try {
+                    Thread.sleep(5);
+                } catch (InterruptedException e) {
+                    return;
+                }
+                long now = System.nanoTime(), frame = watched;
+                if (now - checked > limit)
+                    ClientM.LOG.info("Stall: the whole game stood still for {} ms", (now - checked) / 1000000);
+                checked = now;
+                if (frame == 0 || frame == told || now - frame < limit || !benching) continue;
+                told = frame;
+                StringBuilder sb = new StringBuilder("Stall, one frame takes over " + ms + " ms:");
+                for (java.util.Map.Entry<Thread, StackTraceElement[]> e : Thread.getAllStackTraces()
+                    .entrySet()) {
+                    String name = e.getKey()
+                        .getName();
+                    if (!name.startsWith("Client") && !name.contains("MeClipse") && !name.contains("Server")) continue;
+                    sb.append("\n  ")
+                        .append(name);
+                    int n = 0;
+                    for (StackTraceElement s : e.getValue()) if (n++ < 14) sb.append("\n      ")
+                        .append(s);
+                }
+                ClientM.LOG.info(sb.toString());
+            }
+        }, "Stall watch");
+        t.setDaemon(true);
+        t.setPriority(Thread.MAX_PRIORITY);
+        t.start();
+    }
+
+    private void setUpRecorder() {
+        Module m = module("meclipse");
+        // Nothing left over from an earlier test run
+        for (com.clientm.setting.Setting s : m.settings)
+            if (s.id.equals("replay")) ((com.clientm.setting.BoolSetting) s).value = false;
+        for (String pair : (RECORD == null ? "" : RECORD).split(",")) {
+            for (com.clientm.setting.Setting s : m.settings) {
+                if (!pair.startsWith(s.id + "=")) continue;
+                int v = Integer.parseInt(pair.substring(s.id.length() + 1));
+                if (s instanceof com.clientm.setting.BoolSetting) ((com.clientm.setting.BoolSetting) s).value = v != 0;
+                else((com.clientm.setting.IntSetting) s).set(v);
+            }
+        }
+        m.setEnabled(true);
+        m.onSettingsChanged();
+    }
+
+    /** CLIENTM_TOUR=meclipse: MeClipse's tabs in both menus, then a short recording and a replay. */
+    private void recorderTour() {
+        String[] tabs = com.clientm.module.impl.MeClipseModule.TABS;
+        int n = step++;
+        wait = 10;
+        if (n == 0) {
+            noonAndClear();
+            setUpRecorder();
+            screen = new ClientScreen();
+            mc.displayGuiScreen(screen);
+        } else if (n <= 2 * tabs.length) {
+            int tab = (n - 1) / 2;
+            if (n % 2 == 1) screen.showRecorder(tab);
+            else shot("meclipse-menu-" + tab);
+        } else if (n <= 4 * tabs.length) {
+            int tab = (n - 1) / 2 - tabs.length;
+            if (n % 2 == 0) shot("meclipse-video-" + tab);
+            else try {
+                Class<?> c = Class
+                    .forName("me.flashyreese.mods.reeses_sodium_options.client.gui.ReeseSodiumVideoOptionsScreen");
+                Object s = c.getConstructor(net.minecraft.client.gui.GuiScreen.class)
+                    .newInstance((Object) null);
+                mc.displayGuiScreen((net.minecraft.client.gui.GuiScreen) s);
+                c.getMethod("showPage", String.class)
+                    .invoke(s, (tab == 0 ? "" : "- ") + tabs[tab]);
+            } catch (Throwable t) {
+                ClientM.LOG.error("No video settings screen", t);
+            }
+        } else if (n == 4 * tabs.length + 1) {
+            mc.displayGuiScreen(null);
+            com.clientm.module.impl.MeClipseModule.toggleRecording();
+            wait = 200;
+        } else if (n == 4 * tabs.length + 2) {
+            ClientM.LOG.info("MeClipse: {}", com.clientm.module.impl.MeClipseModule.status());
+            shot("meclipse-recording");
+            com.clientm.module.impl.MeClipseModule.saveReplay();
+            com.clientm.module.impl.MeClipseModule.toggleRecording();
+            wait = 60;
+        } else {
+            shot("meclipse-saved");
+            mc.shutdown();
+        }
+    }
+
     private void advance() {
+        if ("meclipse".equals(System.getenv("CLIENTM_TOUR"))) {
+            recorderTour();
+            return;
+        }
         if ("hud2".equals(System.getenv("CLIENTM_TOUR"))) {
             hudTest();
             return;
@@ -1298,6 +1412,12 @@ public final class ScreenshotTour {
             mc.gameSettings.particleSetting = 0; // All
             spawnFighters();
             spawnMobs();
+            watchStalls();
+            if (RECORD != null) {
+                setUpRecorder();
+                com.clientm.module.impl.MeClipseModule.tick();
+                com.clientm.module.impl.MeClipseModule.toggleRecording();
+            }
             glsmDiag();
             benching = true;
             System.setProperty("clientm.benching", "1");

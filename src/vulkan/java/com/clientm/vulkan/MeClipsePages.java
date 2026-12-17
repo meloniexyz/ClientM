@@ -9,6 +9,7 @@ import java.util.function.Supplier;
 
 import com.google.common.collect.ImmutableList;
 
+import me.flashyreese.mods.reeses_sodium_options.client.gui.frame.tab.Tab;
 import me.jellysquid.mods.sodium.client.gui.options.ActionOption;
 import me.jellysquid.mods.sodium.client.gui.options.Option;
 import me.jellysquid.mods.sodium.client.gui.options.OptionGroup;
@@ -18,6 +19,8 @@ import me.jellysquid.mods.sodium.client.gui.options.control.CyclingControl;
 import me.jellysquid.mods.sodium.client.gui.options.control.SliderControl;
 import me.jellysquid.mods.sodium.client.gui.options.control.TickBoxControl;
 import me.jellysquid.mods.sodium.client.gui.options.storage.AngelicaOptionsStorage;
+import me.jellysquid.mods.sodium.client.gui.widgets.AbstractWidget;
+import me.jellysquid.mods.sodium.client.util.Dim2i;
 
 /**
  * MeClipse in the list of the video settings (Angelica's): "MeClipse" and its tabs below it. The settings are the ones
@@ -41,7 +44,57 @@ public final class MeClipsePages {
         I
     }
 
+    private static final String FIRST = "MeClipse", SUB = "- ";
+    /** The empty place in the list above MeClipse. */
+    private static final Tab<?> GAP = new Tab<>("", dim -> null);
+
     private MeClipsePages() {}
+
+    private static Field field(Class<?> c, String name) throws Exception {
+        Field f = c.getDeclaredField(name);
+        f.setAccessible(true);
+        return f;
+    }
+
+    /** Before the list is made: an empty entry above MeClipse's first one (a search can leave some out). */
+    @SuppressWarnings("unchecked")
+    public static void addGap(Object builder) throws Exception {
+        List<Tab<?>> tabs = (List<Tab<?>>) field(builder.getClass(), "functions").get(builder);
+        for (int i = 0; i < tabs.size(); i++) {
+            String title = tabs.get(i)
+                .getTitle();
+            if (!title.equals(FIRST) && !title.startsWith(SUB)) continue;
+            if (i > 0 && tabs.get(i - 1) != GAP) tabs.add(i, GAP);
+            return;
+        }
+    }
+
+    /** After the list's buttons were made: the empty entry's button becomes a line on top of MeClipse's block. */
+    @SuppressWarnings("unchecked")
+    public static void drawGap(Object frame) throws Exception {
+        int i = ((List<Tab<?>>) field(frame.getClass(), "tabs").get(frame)).indexOf(GAP);
+        if (i < 0) return;
+        List<AbstractWidget> buttons = (List<AbstractWidget>) field(
+            frame.getClass()
+                .getSuperclass(),
+            "children").get(frame);
+        AbstractWidget button = buttons.get(i);
+        buttons.set(i, new BlockTop((Dim2i) field(button.getClass(), "dim").get(button)));
+    }
+
+    private static final class BlockTop extends AbstractWidget {
+
+        private final Dim2i dim;
+
+        BlockTop(Dim2i dim) {
+            this.dim = dim;
+        }
+
+        @Override
+        public void render(int mouseX, int mouseY, float delta) {
+            drawRect(dim.getOriginX(), dim.getLimitY() - 2, dim.getLimitX(), dim.getLimitY(), 0xFFFF4D5E);
+        }
+    }
 
     /** Adds the pages to a video settings screen that was just made. */
     @SuppressWarnings("unchecked")
@@ -51,16 +104,13 @@ public final class MeClipsePages {
             .invoke(null) == null) return;
         String[] tabs = (String[]) module.getField("TABS")
             .get(null);
-        Field f = screen.getClass()
-            .getDeclaredField("pages");
-        f.setAccessible(true);
-        List<OptionPage> pages = (List<OptionPage>) f.get(screen);
+        List<OptionPage> pages = (List<OptionPage>) field(screen.getClass(), "pages").get(screen);
         for (int i = 0; i < tabs.length; i++) {
             OptionGroup.Builder group = OptionGroup.createBuilder();
             List<Object[]> rows = (List<Object[]>) module.getMethod("rows", int.class)
                 .invoke(null, i);
             for (Object[] row : rows) group.add(option(row));
-            pages.add(new OptionPage(i == 0 ? tabs[i] : "- " + tabs[i], ImmutableList.of(group.build())));
+            pages.add(new OptionPage(i == 0 ? FIRST : SUB + tabs[i], ImmutableList.of(group.build())));
         }
     }
 

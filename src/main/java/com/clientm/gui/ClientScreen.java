@@ -187,6 +187,13 @@ public class ClientScreen extends GuiScreen {
         if (f != null) filter();
     }
 
+    /** Opens the panel on one of MeClipse's tabs. */
+    public void showRecorder(int tab) {
+        recorderTab = tab;
+        search = "";
+        select(MeClipseModule.get());
+    }
+
     /** Opens the panel on one mod's options. */
     public void showSettings(Module module) {
         category = module.category;
@@ -859,9 +866,7 @@ public class ClientScreen extends GuiScreen {
             if (MeClipseModule.get() != null) for (int i = 0; i < MeClipseModule.TABS.length; i++) {
                 int h = (i == 0 ? CAT_ROW : recorderRow()) - 1;
                 if (!in(mouseX, mouseY, sx + 6, recorderY(i), RAIL_W - 12, h)) continue;
-                recorderTab = i;
-                search = "";
-                select(MeClipseModule.get());
+                showRecorder(i);
                 return;
             }
             if (in(mouseX, mouseY, sx + 6, linkY(0) - 2, RAIL_W - 12, 12)) {

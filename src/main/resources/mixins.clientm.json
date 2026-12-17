@@ -90,7 +90,9 @@
     "MixinTextureAtlasSprite_ClearGlass",
     "MixinRendererOptionPages_ClientM",
     "MixinSodiumGameOptionPages_RenderScale",
-    "MixinReeseSodiumVideoOptionsScreen_MeClipse"
+    "MixinReeseSodiumVideoOptionsScreen_MeClipse",
+    "MixinTabFrameBuilder_MeClipse",
+    "MixinTabFrame_MeClipse"
   ],
   "server": []
 }

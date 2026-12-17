@@ -94,6 +94,7 @@ public final class VideoEncoder {
         VBR
     }
 
+    @Lwjgl3Aware
     public static final class Config {
 
         public int width, height, fps = 60;
@@ -113,6 +114,7 @@ public final class VideoEncoder {
     }
 
     /** One finished picture. The data is only valid until the next call to the encoder. */
+    @Lwjgl3Aware
     public static final class Packet {
 
         public ByteBuffer data;
@@ -120,6 +122,7 @@ public final class VideoEncoder {
         public long tag;
     }
 
+    @Lwjgl3Aware
     private static final class Slot {
 
         VkCommandBuffer cmd;

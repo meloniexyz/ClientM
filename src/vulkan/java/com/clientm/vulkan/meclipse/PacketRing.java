@@ -65,6 +65,8 @@ final class PacketRing {
             }
             first++;
         }
+        // Nothing is kept or waiting: start over at the front, so memory is only used as far as it is needed.
+        if (first == next) at += (capacity - at % capacity) % capacity;
         int i = (int) (next & mask);
         position[i] = at;
         sizes[i] = store(data, base + at % capacity);

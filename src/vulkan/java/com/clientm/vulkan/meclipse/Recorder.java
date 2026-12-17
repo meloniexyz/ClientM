@@ -36,10 +36,11 @@ public final class Recorder {
 
     private static final Logger LOG = LogManager.getLogger("ClientM/MeClipse");
     private static final int RECORDING = 0, REPLAY = 1;
-    /** Room for the disk to fall behind while only recording. */
-    private static final long WRITE_BUFFER = 256L << 20;
+    /** Room for the disk to fall behind while only recording; used only as far as it does. */
+    private static final long WRITE_BUFFER = 1536L << 20;
     private static final long KEEP_FREE = 1L << 30;
 
+    @Lwjgl3Aware
     public static final class Settings {
 
         public final VideoEncoder.Config video = new VideoEncoder.Config();
@@ -51,6 +52,7 @@ public final class Recorder {
         public boolean dot = true;
     }
 
+    @Lwjgl3Aware
     private static final class Shot {
 
         final int input;
@@ -269,7 +271,7 @@ public final class Recorder {
             settings.filter);
         dot = new RecordingDot(gpu, device);
         long bytes = settings.replay ? Math.max(settings.replayBytes, 64L << 20) : WRITE_BUFFER;
-        int pictures = settings.replay ? (settings.replaySeconds + 15) * v.fps : 16384;
+        int pictures = settings.replay ? (settings.replaySeconds + 15) * v.fps : 32768;
         ring = new PacketRing(bytes, pictures);
         try (MemoryStack stack = stackPush()) {
             VkSemaphoreTypeCreateInfo type = VkSemaphoreTypeCreateInfo.calloc(stack)
@@ -385,6 +387,7 @@ public final class Recorder {
 
     // ---------------------------------------------------------------- files
 
+    @Lwjgl3Aware
     private final class FileWriter extends Thread {
 
         private final String prefix;
@@ -392,6 +395,8 @@ public final class Recorder {
         private final long from;
         private volatile long end = PacketRing.NONE;
         private volatile Mp4Writer out;
+        private long behind;
+        private final long lostBefore = droppedFull;
 
         FileWriter(String prefix, int pin, long from) {
             super("ClientM MeClipse file");
@@ -430,10 +435,25 @@ public final class Recorder {
             Mp4Writer w = out;
             if (problem != null) say.accept("Could not write the video: " + problem);
             else if (w.count() > 0) {
-                LOG.info("Saved {}: {} frames over {}, {} MB", file, w.count(), w.length(), w.bytes() >> 20);
+                long bytes = file.length();
+                LOG.info(
+                    "Saved {}: {} frames over {}, {} MB, at most {} frames behind",
+                    file,
+                    w.count(),
+                    w.length(),
+                    bytes >> 20,
+                    behind);
                 say.accept(
-                    "Saved " + file
-                        .getName() + " (" + clock(w.length() / settings.video.fps) + ", " + (w.bytes() >> 20) + " MB)");
+                    "Saved " + file.getName()
+                        + " ("
+                        + clock(w.length() / settings.video.fps)
+                        + ", "
+                        + (bytes >> 20)
+                        + " MB)"
+                        + (pin == RECORDING && droppedFull > lostBefore
+                            ? ". The disk was too slow for " + (droppedFull - lostBefore)
+                                + " frames: raise the CQ level or lower the bitrate"
+                            : ""));
             }
         }
 
@@ -443,6 +463,7 @@ public final class Recorder {
                 if (n >= end) return;
                 w.add(ring.data(n), ring.tag(n), ring.key(n));
                 ring.pin(pin, n + 1);
+                behind = Math.max(behind, ring.behind(pin));
                 if (n % 512 == 0 && settings.folder.getUsableSpace() < KEEP_FREE) {
                     say.accept("The disk is nearly full: the recording was ended");
                     return;

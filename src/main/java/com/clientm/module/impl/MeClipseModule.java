@@ -73,7 +73,7 @@ public class MeClipseModule extends Module {
         tab(0, new InfoSetting("status", "Status", MeClipseModule::status), "What MeClipse is doing right now.");
         tab(
             0,
-            new ActionSetting("record", "Recording", "Start / stop", () -> call("toggleRecording")),
+            new ActionSetting("record", "Recording", "Start / stop", MeClipseModule::toggleRecording),
             "Starts or stops a recording, like the hotkey.");
         tab(
             0,
@@ -128,7 +128,7 @@ public class MeClipseModule extends Module {
             "Used when the canvas is Custom.");
         output = tab(
             2,
-            new ChoiceSetting("output", "Output resolution", 0, sizes("Same as canvas")),
+            new ChoiceSetting("output", "Output resolution", 0, sizes("Canvas size")),
             "The size of the finished video. The canvas is scaled to it.");
         outputWidth = tab(
             2,
@@ -170,7 +170,7 @@ public class MeClipseModule extends Module {
             "When this is full, the replay gets shorter than the length above.");
         tab(
             4,
-            new ActionSetting("saveReplay", "Save the last moments", "Save replay", () -> call("saveReplay")),
+            new ActionSetting("saveReplay", "Save the last moments", "Save replay", MeClipseModule::saveReplay),
             "Saves the replay buffer to a file, like the hotkey.");
 
         recordKey = tab(
@@ -261,8 +261,8 @@ public class MeClipseModule extends Module {
         replay |= down && !replayDown;
         replayDown = down;
         if (enabled && keysWork(mc.currentScreen)) {
-            if (record) call("toggleRecording");
-            if (replay) call("saveReplay");
+            if (record) toggleRecording();
+            if (replay) saveReplay();
         }
         if (enabled || running) {
             running = enabled;
@@ -320,6 +320,14 @@ public class MeClipseModule extends Module {
 
     // ---------------------------------------------------------------- the recorder
 
+    public static void toggleRecording() {
+        call("toggleRecording");
+    }
+
+    public static void saveReplay() {
+        call("saveReplay");
+    }
+
     private static Object call(String name) {
         try {
             Method m = METHODS.get(name);
@@ -334,7 +342,7 @@ public class MeClipseModule extends Module {
         }
     }
 
-    private static String status() {
+    public static String status() {
         Object s = call("status");
         return s == null ? "MeClipse needs ClientM's Vulkan renderer" : (String) s;
     }
