@@ -18,8 +18,8 @@ public final class Sound {
     @Lwjgl3Aware
     public static final class Settings {
 
-        /** What the PC plays. */
-        public boolean pc = true;
+        /** What the PC plays, and whether only the game's part of it. */
+        public boolean pc = true, gameOnly;
         /** 0: none, 1: in the same track, 2: in a track of its own. */
         public int microphone;
         public int pcVolume = 100, microphoneVolume = 100, kbps = 192;
@@ -72,13 +72,13 @@ public final class Sound {
             SoundTrack main = new SoundTrack(settings.kbps);
             all.add(main);
             if (settings.pc) {
-                sources.add(new SoundSource(false));
+                sources.add(new SoundSource(settings.gameOnly ? SoundSource.Kind.GAME : SoundSource.Kind.PC));
                 inputs.add(main.new Input(start, settings.pcVolume / 100f));
             }
             if (settings.microphone > 0) {
                 SoundTrack t = main;
                 if (settings.pc && settings.microphone == 2) all.add(t = new SoundTrack(settings.kbps));
-                sources.add(new SoundSource(true));
+                sources.add(new SoundSource(SoundSource.Kind.MICROPHONE));
                 inputs.add(t.new Input(start, settings.microphoneVolume / 100f));
             }
             tracks = all;
@@ -90,8 +90,17 @@ public final class Sound {
                     try {
                         sources.get(i)
                             .read(inputs.get(i));
-                    } catch (IllegalStateException e) {
+                    } catch (RuntimeException | LinkageError e) {
                         problem = e.getMessage();
+                        if (settings.pc && settings.gameOnly && i == 0) {
+                            // Older versions of Windows cannot tell programs apart.
+                            settings.gameOnly = false;
+                            LOG.warn("No game-only sound: {}", problem);
+                            say.accept("This Windows cannot record the game's sound alone: everything is recorded");
+                            sources.get(0)
+                                .destroy();
+                            sources.set(0, new SoundSource(SoundSource.Kind.PC));
+                        }
                     }
                     if (told[i] || sources.get(i)
                         .found() || System.nanoTime() - begin < 1_000_000_000L) continue;

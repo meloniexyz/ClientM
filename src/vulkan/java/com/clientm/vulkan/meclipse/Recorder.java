@@ -47,7 +47,13 @@ public final class Recorder {
 
         public final VideoEncoder.Config video = new VideoEncoder.Config();
         public final Sound.Settings sound = new Sound.Settings();
-        /** Compress more while the disk cannot keep up, instead of losing pictures. CQP only. */
+        /** A recording ends by itself after this many seconds or bytes; 0 for never. */
+        public int stopSeconds;
+        public long stopBytes;
+        /**
+         * Compress more while the disk cannot keep up, instead of losing pictures, and when a replay of the wanted
+         * length does not fit into the memory. CQP only.
+         */
         public boolean saveQuality = true;
         public int canvasWidth, canvasHeight, filter;
         public boolean replay;
@@ -444,6 +450,9 @@ public final class Recorder {
         }
     }
 
+    /** A CQ level is worth about 13 % of the size, so this many make it 4.5 times smaller. */
+    public static final int MOST_FITTING = 12;
+
     /** Four times a second. */
     private void look() {
         long oldest = ring.oldest();
@@ -451,9 +460,23 @@ public final class Recorder {
         if (!settings.saveQuality || settings.video.rate != VideoEncoder.Rate.CQP) return;
         // From a quarter of the memory waiting for the disk on, up to 16 levels (an eighth of the size) at 70 %.
         int wish = (int) Math.max(0, Math.min(16, (ring.waiting(RECORDING) - 0.25) / 0.45 * 16));
+        if (wish > 0) savedQuarters++;
         int now = settings.video.saving;
-        settings.video.saving = now + Integer.signum(wish - now);
-        if (now > 0) savedQuarters++;
+        settings.video.saving = now + Integer.signum(Math.max(wish, fit(now)) - now);
+    }
+
+    private int fitting;
+
+    /** How many levels it takes for a replay of the wanted length to fit into the memory there is. */
+    private int fit(int now) {
+        if (!settings.replay || settings.replayBytes > 0 || ring.usedBytes() < bufferSize / 4) return fitting = 0;
+        // One look in two: what was changed has to show in the last half a second first.
+        if ((nextLook / Math.max(1, settings.video.fps / 4) & 1) == 0) return fitting;
+        double room = 0.9 * bufferSize / ((settings.replaySeconds + 5.0) * settings.video.fps);
+        double over = 5.5 * Math.log(ring.recent(Math.max(2, settings.video.fps / 4)) / room) / Math.log(2);
+        if (over > 0.5) fitting = Math.min(MOST_FITTING, now + 1);
+        else if (over < -1.5) fitting = Math.max(0, fitting - 1);
+        return fitting;
     }
 
     private void beginFile() {
@@ -601,7 +624,15 @@ public final class Recorder {
                     times[count] = ring.tag(at);
                     keys[count] = ring.key(at);
                     bytes += sizes[count++];
+                    // The set length is reached: this picture is the last one.
+                    if (pin == RECORDING && settings.stopSeconds > 0
+                        && times[count - 1] - ring.tag(n) + w.length()
+                            >= (long) settings.stopSeconds * settings.video.fps)
+                        end = Math.min(end, n + count);
                 }
+                // So is this half second when the next one would not fit any more.
+                if (pin == RECORDING && settings.stopBytes > 0
+                    && w.bytes() + 2 * bytes + (1 << 20) > settings.stopBytes) end = Math.min(end, n + count);
                 if (count == 0) return;
                 long next = n + count < end && ring.await(n + count, 200) ? ring.tag(n + count) : times[count - 1] + 1;
                 w.fragment(sizes, times, keys, count, next, n + count >= end);
@@ -612,7 +643,8 @@ public final class Recorder {
                 }
                 w.endFragment();
                 behind = Math.max(behind, ring.behind(pin));
-                if (settings.folder.getUsableSpace() < KEEP_FREE) {
+                if (w.file.getParentFile()
+                    .getUsableSpace() < KEEP_FREE) {
                     say.accept("The disk is nearly full: the recording was ended");
                     return;
                 }
@@ -621,7 +653,14 @@ public final class Recorder {
 
         private File name() throws IOException {
             File folder = settings.folder;
-            if (!folder.isDirectory() && !folder.mkdirs()) throw new IOException("Cannot create the folder " + folder);
+            if (!folder.isDirectory() && !folder.mkdirs()) {
+                // A disk that was taken out, for example: the video must not be lost because of it.
+                File usual = new File(System.getProperty("user.home"), "Videos" + File.separator + "MeClipse");
+                if (!usual.isDirectory() && !usual.mkdirs())
+                    throw new IOException("Cannot create the folder " + folder);
+                say.accept("Cannot save into " + folder + ", so this video goes to " + usual);
+                folder = usual;
+            }
             String base = prefix + " " + new SimpleDateFormat("yyyy-MM-dd HH-mm-ss").format(new Date());
             File f = new File(folder, base + ".mp4");
             for (int i = 2; f.exists(); i++) f = new File(folder, base + " (" + i + ").mp4");

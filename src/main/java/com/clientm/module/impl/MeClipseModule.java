@@ -85,6 +85,16 @@ public class MeClipseModule extends Module {
             "Starts or stops a recording, like the hotkey.");
         tab(
             0,
+            new ChoiceSetting("stopAfter", "Stop recording by itself", 0, "Never", "At length", "At size"),
+            "For normal recordings; the replay buffer has its own limit on its page.");
+        tab(0, new NumberSetting("stopSeconds", "Length", 60, 5, 36000, "seconds"), "Used with At length.");
+        tab(0, new NumberSetting("stopMb", "Size", 1024, 64, 999999, "MB"), "Used with At size; 1024 MB is 1 GB.");
+        tab(0, new InfoSetting("stopEstimate", "Estimate", () -> {
+            Object s = call("stopEstimate");
+            return s == null ? "-" : (String) s;
+        }), "The size of a recording of that length, or the length of one of that size, in a fight.");
+        tab(
+            0,
             new ChoiceSetting("quick", "Preset", 0, "Custom", "Small files", "Smooth", "High FPS", "Best quality"),
             "Sets framerate and quality. Small files: 120 FPS, CQ 28. Smooth: 240 FPS, CQ 24. High FPS: 600 FPS, "
                 + "CQ 26. Best quality: 60 FPS, CQ 16. Custom: your own.");
@@ -141,8 +151,9 @@ public class MeClipseModule extends Module {
             "More often makes the video quicker to jump around in while editing.");
         tab(
             1,
-            new BoolSetting("slowDisk", "Help a slow disk (CQP)", true),
-            "When the disk cannot keep up with a recording, compress more until it can, instead of losing frames.");
+            new BoolSetting("slowDisk", "Lower quality when needed (CQP)", true),
+            "When the disk cannot keep up with a recording, or a replay does not fit into the free memory, compress "
+                + "more until it works, instead of losing frames.");
 
         tab(
             2,
@@ -192,8 +203,9 @@ public class MeClipseModule extends Module {
 
         tab(
             4,
-            new BoolSetting("pcSound", "PC sound", true),
-            "Everything you hear: the game, but also music and voice chats.");
+            new ChoiceSetting("pcSound", "PC sound", 1, "Off", "Everything", "Game only"),
+            "Everything: all you hear, also music and voice chats. Game only: nothing but Minecraft (needs Windows "
+                + "10 version 2004 or newer).");
         tab(4, new IntSetting("pcVolume", "PC sound volume (%)", 100, 0, 200), "Only in the video.");
         tab(
             4,

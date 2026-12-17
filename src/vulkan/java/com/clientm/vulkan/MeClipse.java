@@ -106,7 +106,10 @@ public final class MeClipse {
         s.replayBytes = number("replayLimit") == 1 ? (long) number("replayMb") << 20 : 0;
         s.dot = flag("dot");
         s.saveQuality = flag("slowDisk");
-        s.sound.pc = flag("pcSound");
+        s.sound.pc = number("pcSound") > 0;
+        s.sound.gameOnly = number("pcSound") == 2;
+        s.stopSeconds = number("stopAfter") == 1 ? number("stopSeconds") : 0;
+        s.stopBytes = number("stopAfter") == 2 ? (long) number("stopMb") << 20 : 0;
         s.sound.pcVolume = number("pcVolume");
         s.sound.microphone = number("microphone");
         s.sound.microphoneVolume = number("microphoneVolume");
@@ -152,9 +155,23 @@ public final class MeClipse {
     private static String measuredFor;
     private static double measuredRate;
 
-    /** For the menus: how big a replay of the set length gets, or how long one of the set size. */
-    public static String replayEstimate() {
+    /** For the menus: how big a recording of the set length gets, or how long one of the set size. */
+    public static String stopEstimate() {
         if (problem() != null) return "-";
+        double rate = rate();
+        String about = measuredRate == rate ? "About " : "Roughly ";
+        switch (number("stopAfter")) {
+            case 1:
+                return about + size(rate * number("stopSeconds"));
+            case 2:
+                return about + length(((long) number("stopMb") << 20) / rate);
+            default:
+                return about + size(rate * 60) + " per minute";
+        }
+    }
+
+    /** Bytes per second: measured while something ran with these settings, else guessed. */
+    private static double rate() {
         // Everything that changes the bitrate; a measurement only counts for the same settings.
         StringBuilder key = new StringBuilder();
         for (String name : new String[] { "encoder", "rate", "cq", "bitrate", "profile", "preset", "keyframes", "fps",
@@ -171,8 +188,15 @@ public final class MeClipse {
         // The busiest moment so far: standing still or a menu needs next to nothing and says little about a fight.
         measuredRate = Math.max(measuredRate, live);
         double guess = guessRate();
-        boolean measured = measuredRate > guess / 4;
-        double rate = measured ? measuredRate : guess;
+        return measuredRate > guess / 4 ? measuredRate : guess;
+    }
+
+    /** For the menus: how big a replay of the set length gets, or how long one of the set size. */
+    public static String replayEstimate() {
+        if (problem() != null) return "-";
+        double rate = rate();
+        boolean measured = rate == measuredRate;
+        Recorder s = session;
         long most = s != null && s.bufferSize() > 0 && flag("replay") ? s.bufferSize() : Recorder.usableMemory();
         String about = measured ? "About " : "Roughly ";
         if (number("replayLimit") == 1) {
@@ -180,7 +204,12 @@ public final class MeClipse {
             return about + length(bytes / rate) + (bytes == most ? " (all free memory)" : "");
         }
         double bytes = rate * number("replaySeconds");
-        return about + size(bytes) + (bytes > most ? ", only " + length(most / rate) + " fits in memory" : "");
+        if (bytes <= most) return about + size(bytes);
+        // With CQP the quality is lowered until it fits, but not endlessly.
+        boolean lower = number("rate") == 0 && flag("slowDisk");
+        double least = lower ? rate / Math.pow(2, Recorder.MOST_FITTING / 5.5) : rate;
+        return least * number("replaySeconds") <= most ? about + size(most) + " (quality lowered to fit memory)"
+            : "Only " + length(most / least) + " fits in memory";
     }
 
     /** Bytes per second of a fight in 1.7.10, before anything was measured: 120 MB/s at 1080p, 600 FPS and CQ 20. */

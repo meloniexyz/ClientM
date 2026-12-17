@@ -224,6 +224,14 @@ final class PacketRing {
         return first == next ? -1 : tags[(int) (first & mask)];
     }
 
+    /** Bytes per frame of the chosen rate over the last pictures. */
+    synchronized double recent(int pictures) {
+        long from = Math.max(first, next - pictures), bytes = 0;
+        if (next - from < 2) return 0;
+        for (long i = from; i < next; i++) bytes += sizes[(int) (i & mask)];
+        return (double) bytes / (tags[(int) (next - 1 & mask)] - tags[(int) (from & mask)] + 1);
+    }
+
     /** How much of the memory is taken by pictures that still have to be written by the one holding this pin. */
     synchronized double waiting(int who) {
         if (pins[who] == NONE || first == next) return 0;
