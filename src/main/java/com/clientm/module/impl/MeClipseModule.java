@@ -151,9 +151,9 @@ public class MeClipseModule extends Module {
             "More often makes the video quicker to jump around in while editing.");
         tab(
             1,
-            new BoolSetting("slowDisk", "Lower quality when needed (CQP)", true),
-            "When the disk cannot keep up with a recording, or a replay does not fit into the free memory, compress "
-                + "more until it works, instead of losing frames.");
+            new BoolSetting("slowDisk", "Lower quality when needed (CQP)", false),
+            "Off: the quality never changes, but a slow disk can lose frames and a long replay can come out shorter. "
+                + "On: compress more while the disk or the free memory is short.");
 
         tab(
             2,

@@ -54,7 +54,7 @@ public final class Recorder {
          * Compress more while the disk cannot keep up, instead of losing pictures, and when a replay of the wanted
          * length does not fit into the memory. CQP only.
          */
-        public boolean saveQuality = true;
+        public boolean saveQuality = false;
         public int canvasWidth, canvasHeight, filter;
         public boolean replay;
         /** Encode on the processor instead of the graphics card. */
