@@ -672,7 +672,7 @@ public final class VideoEncoder extends PictureEncoder {
      * @param waitValue the value to wait for when it is a timeline semaphore, else 0
      */
     @Override
-    public void encode(int input, long tag, long wait, long waitValue) {
+    public void encode(int input, long tag, long wait, long waitValue, boolean again) {
         giveBack();
         int index = free.remove();
         Slot slot = slots[index];
@@ -697,7 +697,7 @@ public final class VideoEncoder extends PictureEncoder {
                         .flags(VK_COMMAND_BUFFER_USAGE_ONE_TIME_SUBMIT_BIT)),
                 "begin encoding");
             vkCmdResetQueryPool(slot.cmd, queries, index, 1);
-            barriers(stack, slot.cmd, inputImages[input]);
+            barriers(stack, slot.cmd, inputImages[input], again);
 
             VkVideoReferenceSlotInfoKHR.Buffer begin = VkVideoReferenceSlotInfoKHR.calloc(1 + references.length, stack);
             VkVideoReferenceSlotInfoKHR setupInfo = VkVideoReferenceSlotInfoKHR.calloc(stack);
@@ -761,14 +761,14 @@ public final class VideoEncoder extends PictureEncoder {
         busy.add(index);
     }
 
-    private void barriers(MemoryStack stack, VkCommandBuffer cmd, long input) {
+    private void barriers(MemoryStack stack, VkCommandBuffer cmd, long input, boolean again) {
         VkImageMemoryBarrier2.Buffer b = VkImageMemoryBarrier2.calloc(2, stack);
         b.get(0)
             .sType$Default()
             .srcStageMask(VK_PIPELINE_STAGE_2_ALL_COMMANDS_BIT)
             .dstStageMask(VK_PIPELINE_STAGE_2_VIDEO_ENCODE_BIT_KHR)
             .dstAccessMask(VK_ACCESS_2_VIDEO_ENCODE_READ_BIT_KHR)
-            .oldLayout(VK_IMAGE_LAYOUT_TRANSFER_DST_OPTIMAL)
+            .oldLayout(again ? VK_IMAGE_LAYOUT_VIDEO_ENCODE_SRC_KHR : VK_IMAGE_LAYOUT_TRANSFER_DST_OPTIMAL)
             .newLayout(VK_IMAGE_LAYOUT_VIDEO_ENCODE_SRC_KHR)
             .image(input);
         b.get(1)

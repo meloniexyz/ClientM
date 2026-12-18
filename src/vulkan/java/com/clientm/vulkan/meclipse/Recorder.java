@@ -69,10 +69,14 @@ public final class Recorder {
     private static final class Shot {
 
         final int input;
-        final long tag, value;
+        /** The picture fills the frames from first on: the ones before tag the game was too late for. */
+        final long first, tag, value;
+        /** The frame to encode next. */
+        long next;
 
-        Shot(int input, long tag, long value) {
+        Shot(int input, long first, long tag, long value) {
             this.input = input;
+            this.first = next = first;
             this.tag = tag;
             this.value = value;
         }
@@ -108,8 +112,15 @@ public final class Recorder {
     private final boolean[] saving = new boolean[PacketRing.PINS];
     private long measuredAt;
     private double measured;
-    private long startedAt, lastTag = -1;
-    private volatile long taken, missedBusy, droppedFull;
+    private long startedAt, lastTag = -1, lastTaken = -1, dueFirst;
+    private volatile long taken, missedBusy, droppedFull, filled;
+
+    /**
+     * Frames the game was too late for, or that found the encoder busy, get the next picture like OBS repeats one:
+     * editors take a video for one with a steady frame rate, and render one with gaps unevenly. A longer stop than
+     * this stays a gap.
+     */
+    private static final int MOST_FILLED_SECONDS_PART = 4;
 
     public Recorder(VkPhysicalDevice gpu, VkDevice device, int gameFamily, int encodeFamily, int copyFamily,
         Object deviceLock, Settings settings, boolean record, Consumer<String> say) {
@@ -148,6 +159,9 @@ public final class Recorder {
             return -1;
         }
         lastTag = tag;
+        dueFirst = lastTaken < 0 || tag - lastTaken > settings.video.fps / MOST_FILLED_SECONDS_PART ? tag
+            : lastTaken + 1;
+        lastTaken = tag;
         taken++;
         return input;
     }
@@ -168,7 +182,7 @@ public final class Recorder {
 
     /** The commands that fill the picture are on their way to the graphics card. */
     public void submitted(int input, long tag, long value) {
-        shots.add(new Shot(input, tag, value));
+        shots.add(new Shot(input, tag == lastTag ? dueFirst : tag, tag, value));
     }
 
     /** On the screen but not in the video while that is possible, else in the chat. */
@@ -474,16 +488,20 @@ public final class Recorder {
         while (true) {
             if (next == null) next = shots.poll();
             while (next != null && encoder.ready()) {
-                if (warm < 0) warm = next.tag + settings.video.fps / 5;
-                if (keyWanted || startWanted && recording == null && next.tag >= warm) {
+                long tag = next.next;
+                if (warm < 0) warm = tag + settings.video.fps / 5;
+                if (keyWanted || startWanted && recording == null && tag >= warm) {
                     keyWanted = false;
                     encoder.requestKey();
                 }
                 synchronized (deviceLock) {
-                    encoder.encode(next.input, next.tag, timeline, next.value);
+                    encoder.encode(next.input, tag, timeline, next.value, tag > next.first);
                 }
                 encoding.add(next);
-                next = shots.poll();
+                if (tag < next.tag) {
+                    filled++;
+                    next.next++;
+                } else next = shots.poll();
             }
             if (encoding.isEmpty()) {
                 if (closing && outstanding.get() == 0) return;
@@ -509,8 +527,11 @@ public final class Recorder {
                 nextLook = p.tag + Math.max(1, settings.video.fps / 4);
                 look();
             }
-            free.add(done.input);
-            outstanding.decrementAndGet();
+            // The same picture may fill frames before its own: it is free again after the last of them.
+            if (p.tag == done.tag) {
+                free.add(done.input);
+                outstanding.decrementAndGet();
+            }
         }
     }
 
@@ -581,8 +602,9 @@ public final class Recorder {
         if (sound != null) sound.close();
         if (ring != null && idle) ring.free();
         LOG.info(
-            "Closed: {} frames taken, {} missed (encoder busy), {} lost (buffer full)",
+            "Closed: {} frames taken, {} filled with the next one, {} missed (encoder busy), {} lost (buffer full)",
             taken,
+            filled,
             missedBusy,
             droppedFull);
     }

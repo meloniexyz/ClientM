@@ -172,7 +172,7 @@ final class CpuEncoder extends PictureEncoder {
     }
 
     @Override
-    void encode(int input, long tag, long wait, long waitValue) {
+    void encode(int input, long tag, long wait, long waitValue, boolean again) {
         Waiting w = new Waiting();
         w.input = input;
         w.tag = tag;

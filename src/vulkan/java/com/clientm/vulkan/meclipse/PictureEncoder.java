@@ -32,8 +32,11 @@ abstract class PictureEncoder {
     /**
      * Encodes an input picture once the semaphore has reached the value. It must not be written again before it was
      * collected.
+     *
+     * @param again the picture was encoded just before and is still in place: once more, it fills a frame the game
+     *              was too late for
      */
-    abstract void encode(int input, long tag, long wait, long waitValue);
+    abstract void encode(int input, long tag, long wait, long waitValue, boolean again);
 
     /** The oldest picture under way, or null when it is not finished in time. */
     abstract VideoEncoder.Packet collect(long timeoutNanos);
