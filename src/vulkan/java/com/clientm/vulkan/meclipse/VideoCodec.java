@@ -49,6 +49,9 @@ abstract class VideoCodec {
         return 1;
     }
 
+    /** Tells when a picture is shown, in frames after its key frame, before it is encoded. */
+    void time(int number, long frame) {}
+
     /** @param number pictures since the key frame */
     abstract long reference(MemoryStack stack, int number, boolean key);
 

@@ -59,7 +59,7 @@ public final class MeClipse {
             // A minimized window has no size: keep the last one.
             if (window[0] >= 160 && window[1] >= 64) {
                 wanted = new HashMap<>(settled);
-                wanted.put("window", window[0] + "x" + window[1]);
+                wanted.put("window", keepsSize(window) ? running.get("window") : window[0] + "x" + window[1]);
             }
         }
         if (s != null && s.isClosed()) {
@@ -74,6 +74,29 @@ public final class MeClipse {
         } else if (s == null && on && flag("replay") && !wanted.equals(running)) {
             start(false);
         }
+    }
+
+    /** Since when the window is smaller than the video, or 0. */
+    private static long smallerSince;
+
+    /**
+     * Whether the video keeps its size although the window is smaller now. Leaving fullscreen for a moment must not
+     * cost the replay buffer, which a new session starts without; the smaller picture is scaled up meanwhile.
+     */
+    private static boolean keepsSize(int[] window) {
+        Object size = session == null || running == null ? null : running.get("window");
+        if (size == null) return false;
+        String[] video = ((String) size).split("x");
+        int w = Integer.parseInt(video[0]), h = Integer.parseInt(video[1]);
+        if (window[0] > w || window[1] > h || window[0] == w && window[1] == h) {
+            smallerSince = 0;
+            return false;
+        }
+        long now = System.nanoTime();
+        if (smallerSince == 0) smallerSince = now;
+        if (now - smallerSince < 300_000_000_000L || Recorder.isWriting()) return true;
+        smallerSince = 0;
+        return false;
     }
 
     private static void start(boolean record) {

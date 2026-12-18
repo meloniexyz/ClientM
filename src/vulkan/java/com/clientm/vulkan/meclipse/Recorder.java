@@ -112,13 +112,15 @@ public final class Recorder {
     private final boolean[] saving = new boolean[PacketRing.PINS];
     private long measuredAt;
     private double measured;
-    private long startedAt, lastTag = -1, lastTaken = -1, dueFirst;
+    private long startedAt, lastTag = -1, lastTaken = -1, busyTag = -1, dueFirst;
+    /** Writes the pictures that repeat the last one, or null when this video needs the encoder for it. */
+    private SkipPicture skip;
     private volatile long taken, missedBusy, droppedFull, filled;
 
     /**
-     * Frames the game was too late for, or that found the encoder busy, get the next picture like OBS repeats one:
-     * editors take a video for one with a steady frame rate, and render one with gaps unevenly. A longer stop than
-     * this stays a gap.
+     * Frames the game was too late for, or that found the encoder busy, repeat a picture like in OBS: editors take a
+     * video for one with a steady frame rate, and render one with gaps unevenly. Where the encoder has to do that, a
+     * longer stop than this stays a gap.
      */
     private static final int MOST_FILLED_SECONDS_PART = 4;
 
@@ -145,25 +147,62 @@ public final class Recorder {
     /** The input picture to record this frame into, or -1 when this frame is not recorded. */
     public int due(long now) {
         if (!ready || closing) return -1;
+        pace(now);
         long tag = (now - startedAt) * settings.video.fps / 1_000_000_000L;
         if (tag <= lastTag) return -1;
         Integer input = free.poll();
         if (input == null) {
-            lastTag = tag;
-            missedBusy++;
+            // The next frame of the game may still make it in time.
+            if (tag != busyTag) missedBusy++;
+            busyTag = tag;
             return -1;
         }
+        if (tag == busyTag) missedBusy--;
         outstanding.incrementAndGet();
         if (closing) {
             outstanding.decrementAndGet();
             return -1;
         }
         lastTag = tag;
-        dueFirst = lastTaken < 0 || tag - lastTaken > settings.video.fps / MOST_FILLED_SECONDS_PART ? tag
-            : lastTaken + 1;
+        // The encoder only repeats pictures where nothing else can, and while it has time to.
+        dueFirst = skip != null || free.size() < encoder.inputs() / 2
+            || lastTaken < 0
+            || tag - lastTaken > settings.video.fps / MOST_FILLED_SECONDS_PART ? tag : lastTaken + 1;
         lastTaken = tag;
         taken++;
         return input;
+    }
+
+    private long secondAt, frameAt, secondLongest;
+    private int secondFrames;
+    private boolean paceSaving;
+    private volatile int usualFps, savingFps, savingLowest, savingSeconds;
+    private volatile long savingLongest;
+
+    /** Measures the game's FPS, to tell in the log what saving a clip cost. */
+    private void pace(long now) {
+        if (secondAt == 0) secondAt = frameAt = now;
+        secondFrames++;
+        secondLongest = Math.max(secondLongest, now - frameAt);
+        frameAt = now;
+        if (now - secondAt < 1_000_000_000L) return;
+        int fps = (int) (secondFrames * 1_000_000_000L / (now - secondAt));
+        boolean saving = isWriting();
+        if (saving && !paceSaving) {
+            savingFps = savingSeconds = 0;
+            savingLowest = Integer.MAX_VALUE;
+            savingLongest = 0;
+        }
+        paceSaving = saving;
+        if (saving) {
+            savingFps += fps;
+            savingSeconds++;
+            savingLowest = Math.min(savingLowest, fps);
+            savingLongest = Math.max(savingLongest, secondLongest);
+        } else usualFps = fps;
+        secondAt = now;
+        secondFrames = 0;
+        secondLongest = 0;
     }
 
     /** The time of the frame {@link #due} just accepted. */
@@ -387,17 +426,20 @@ public final class Recorder {
         for (int i = 0; i < 300 && ALIVE.size() > 1 && !isWriting() && !closing; i++) Thread.sleep(10);
         long inPc = usableMemory(null), onCard = copyFamily < 0 ? 0 : CardMemory.usable(gpu);
         long wish = !settings.replay ? WRITE_BUFFER : bySize ? settings.replayBytes * 3 / 2 : Long.MAX_VALUE;
-        boolean card = onCard >= 256L << 20 && onCard >= Math.min(wish, inPc);
-        long most = card ? onCard : inPc;
+        // A session that is still saving gives its memory back later, and the buffer on the card grows then.
+        long others = onCard > 0 ? CardMemory.held() : 0, later = onCard + others;
+        boolean card = later >= 256L << 20 && later >= Math.min(wish, inPc);
+        long most = card ? Math.max(onCard, 128L << 20) : inPc;
         // With a set length the size is not known yet; the buffer only fills as far as that length needs.
         long bytes = !settings.replay ? WRITE_BUFFER : bySize ? Math.max(settings.replayBytes, 64L << 20) : most;
         // Room for what happens while a replay is being written.
         if (bySize) bytes = Math.max(bytes, Math.min(bytes + bytes / 2, most));
         int pictures = !settings.replay ? 32768 : bySize ? 1 << 20 : (settings.replaySeconds + 15) * v.fps;
+        long limit = !bySize && settings.replay ? Math.max(later, CardMemory.size(gpu)) : bytes;
         // Without free memory Windows moves the game's own to the disk, and the game freezes for seconds at a time.
         if (bytes > most) {
             bytes = most;
-            if (settings.replay) say.accept(
+            if (settings.replay && others == 0) say.accept(
                 "Only " + (most >> 20)
                     + " MB of memory can be used for the replay buffer right now, so replays will be shorter."
                     + " Closing other programs helps");
@@ -406,6 +448,7 @@ public final class Recorder {
         if (card) try {
             ring = new PacketRing(
                 bytes,
+                limit,
                 pictures,
                 startCodes,
                 settings.cpu,
@@ -415,7 +458,7 @@ public final class Recorder {
             LOG.warn("The buffer could not be kept on the graphics card", e);
             bytes = Math.min(bytes, inPc);
         }
-        if (ring == null) ring = new PacketRing(bytes, pictures, startCodes, settings.cpu, null, false);
+        if (ring == null) ring = new PacketRing(bytes, bytes, pictures, startCodes, settings.cpu, null, false);
         LOG.info("Buffer: {} MB {}", ring.capacity() >> 20, ring.onCard() ? "on the graphics card" : "in memory");
         try (MemoryStack stack = stackPush()) {
             VkSemaphoreTypeCreateInfo type = VkSemaphoreTypeCreateInfo.calloc(stack)
@@ -434,6 +477,7 @@ public final class Recorder {
             timeline = p.get(0);
         }
         for (int i = 0; i < encoder.inputs(); i++) free.add(i);
+        if (!settings.cpu && v.codec == VideoEncoder.Codec.H264) skip = SkipPicture.of(encoder.header());
         startedAt = System.nanoTime();
         if (settings.sound.any()) sound = new Sound(settings.sound, startedAt, say);
         ready = true;
@@ -485,6 +529,8 @@ public final class Recorder {
         boolean broken = false;
         // The encoder's first pictures take long, and a few after them are missed: no file starts with those.
         long warm = -1;
+        // The last stored picture.
+        long storedTag = -1, storedNumber = 0, storedFrame = 0;
         while (true) {
             if (next == null) next = shots.poll();
             while (next != null && encoder.ready()) {
@@ -517,7 +563,17 @@ public final class Recorder {
                 long oldest = !settings.replay ? p.tag
                     : settings.replayBytes > 0 ? Long.MIN_VALUE
                         : p.tag - (long) (settings.replaySeconds + 5) * settings.video.fps;
-                if (!ring.put(p.data, p.key, p.tag, oldest)) {
+                boolean room = true;
+                if (skip != null && storedTag >= 0 && p.tag - storedTag <= 10L * settings.video.fps)
+                    for (long t = storedTag + 1; t < p.tag && room; t++) {
+                        room = ring.put(skip.write(storedNumber, storedFrame + t - storedTag), false, t, oldest);
+                        if (room) filled++;
+                    }
+                storedTag = p.tag;
+                storedNumber = p.number;
+                storedFrame = p.frame;
+                if (!room || !ring.put(p.data, p.key, p.tag, oldest)) {
+                    storedTag = -1;
                     broken = true;
                     keyWanted = true;
                 } else if (p.key && p.tag >= warm && startWanted && recording == null) beginFile();
@@ -538,8 +594,11 @@ public final class Recorder {
     /** A CQ level is worth about 13 % of the size, so this many make it 4.5 times smaller. */
     public static final int MOST_FITTING = 12;
 
+    private int looks;
+
     /** Four times a second. */
     private void look() {
+        if (++looks % 40 == 0) GameMemory.refresh();
         long oldest = ring.oldest();
         if (sound != null && oldest >= 0) sound.forget(oldest * 1_000_000_000L / settings.video.fps);
         if (!settings.saveQuality || settings.video.rate != VideoEncoder.Rate.CQP) return;
@@ -602,7 +661,7 @@ public final class Recorder {
         if (sound != null) sound.close();
         if (ring != null && idle) ring.free();
         LOG.info(
-            "Closed: {} frames taken, {} filled with the next one, {} missed (encoder busy), {} lost (buffer full)",
+            "Closed: {} frames taken, {} repeated, {} missed (encoder busy), {} lost (buffer full)",
             taken,
             filled,
             missedBusy,
@@ -674,6 +733,12 @@ public final class Recorder {
                     w.length(),
                     bytes >> 20,
                     behind);
+                if (savingSeconds > 0) LOG.info(
+                    "Game while saving: {} FPS (slowest second {}, longest frame {} ms), {} before",
+                    savingFps / savingSeconds,
+                    savingLowest,
+                    savingLongest / 1_000_000,
+                    usualFps);
                 tell(
                     (pin != RECORDING ? "Clip saved (" : "Recording saved (") + clock(w.length() / settings.video.fps)
                         + ", "

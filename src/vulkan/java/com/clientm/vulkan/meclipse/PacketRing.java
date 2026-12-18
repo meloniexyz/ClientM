@@ -26,6 +26,9 @@ final class PacketRing {
 
     private final long base;
     private int chunks;
+    /** Up to how many chunks it may grow when the card gets memory back, and when to ask for it again. */
+    private final int limit;
+    private long askAgain;
     /** Null when everything is in the PC's memory. */
     private final CardMemory card;
     /** How many chunks there is memory for; on the card it grows as far as it is needed. */
@@ -53,20 +56,25 @@ final class PacketRing {
     private final long[] pins = { NONE, NONE, NONE, NONE, NONE };
 
     /**
+     * @param capacity   what there is room for now
+     * @param limit      what it may grow to on the card, when more gets free
      * @param startCodes whether pictures come as units with start codes (not AV1)
      * @param slices     whether a picture can be in several units, so that all of it has to be searched
      * @param card       where to keep the pictures, or null for the PC's memory
      * @param now        whether to take all of the card's memory at once, as all of it will be needed
      */
-    PacketRing(long capacity, int maxPictures, boolean startCodes, boolean slices, CardMemory card, boolean now) {
+    PacketRing(long capacity, long limit, int maxPictures, boolean startCodes, boolean slices, CardMemory card,
+        boolean now) {
         this.slices = slices;
         this.startCodes = startCodes;
         chunks = (int) Math.max(4, capacity / CHUNK);
         capacity = (long) chunks * CHUNK;
         this.card = card;
         if (card != null) chunks = (chunks + CardMemory.BLOCK - 1) / CardMemory.BLOCK * CardMemory.BLOCK;
-        pictures = new int[chunks];
-        uses = new int[chunks];
+        this.limit = card == null ? chunks
+            : Math.max(chunks, (int) (limit / CHUNK) / CardMemory.BLOCK * CardMemory.BLOCK);
+        pictures = new int[this.limit];
+        uses = new int[this.limit];
         java.util.Arrays.fill(holds, -1);
         if (card == null) {
             free.set(0, there = chunks);
@@ -92,14 +100,21 @@ final class PacketRing {
         keys = new boolean[n];
     }
 
-    /** Gets more memory on the card; when there is no more, the buffer stays as big as it is. */
+    /** Gets more memory on the card; when there is none, the buffer stays as big as it is and asks again later. */
     private boolean grow() {
-        if (there == chunks) return false;
+        if (there == limit) return false;
+        long time = System.nanoTime();
+        if (askAgain != 0 && time - askAgain < 0) return false;
         if (!card.grow()) {
             if (there > 0) chunks = there;
+            askAgain = time + 1_000_000_000L;
             return false;
         }
         free.set(there, there += CardMemory.BLOCK);
+        // It was too small before: tell how big it can get now.
+        if (there > chunks || askAgain != 0)
+            chunks = (int) Math.min(limit, there + card.room() / CHUNK / CardMemory.BLOCK * CardMemory.BLOCK);
+        askAgain = 0;
         return true;
     }
 
@@ -107,13 +122,14 @@ final class PacketRing {
     private void exchange(int old, int fresh) {
         if (old >= 0) transfers[filling].start(true, old, pictures[old] == 0 ? 0 : filled);
         int next = -1;
-        for (int i = 0; i < TRANSFERS && next < 0; i++)
-            if (holds[i] < 0 || i != filling && transfers[i].done()) next = i;
+        for (int i = 0; i < TRANSFERS && next < 0; i++) if (i != filling && transfers[i].done()) next = i;
         if (next < 0) {
             // All on their way: the one after the last is the oldest.
             next = (filling + 1) % TRANSFERS;
             transfers[next].finish();
         }
+        // A chunk that is used again soon may still be in an earlier transfer, with its old pictures.
+        for (int i = 0; i < TRANSFERS; i++) if (holds[i] == fresh) holds[i] = -1;
         holds[next] = fresh;
         filling = next;
     }

@@ -17,12 +17,18 @@ final class GameMemory {
 
     private static final int MIN_ENABLE = 1, MIN_DISABLE = 2, MAX_DISABLE = 8;
     private static int users;
+    private static long held;
 
     private GameMemory() {}
 
     /** @return what was done, for the log */
     static synchronized String hold() {
         return users++ == 0 ? set(true) : "already held";
+    }
+
+    /** Holds what the game has needed since, too: a world takes far more than the menu. */
+    static synchronized void refresh() {
+        if (users > 0) set(true);
     }
 
     static synchronized void release() {
@@ -39,6 +45,8 @@ final class GameMemory {
             if (JNI.callPPPI(self, info, 72, kernel.getFunctionAddress("K32GetProcessMemoryInfo")) == 0)
                 return "unknown size";
             long used = MemoryUtil.memGetAddress(info + 16);
+            if (hold && used < held + (64L << 20)) return held >> 20 == 0 ? "nothing" : (held >> 20) + " MB";
+            held = hold ? used : 0;
             long least = hold ? used : 1 << 20;
             int ok = JNI.callPPPPI(
                 self,

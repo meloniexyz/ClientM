@@ -148,12 +148,20 @@ final class H264Codec extends VideoCodec {
             .address();
     }
 
+    /** When the last pictures are shown; frames nothing was encoded for leave a gap, for {@link SkipPicture}. */
+    private final int[] order = new int[64];
+
+    @Override
+    void time(int number, long frame) {
+        order[number & 63] = (int) (frame * 2 & 0xFFFF);
+    }
+
     @Override
     long reference(MemoryStack stack, int number, boolean key) {
         StdVideoEncodeH264ReferenceInfo std = StdVideoEncodeH264ReferenceInfo.calloc(stack)
             .primary_pic_type(key ? STD_VIDEO_H264_PICTURE_TYPE_IDR : STD_VIDEO_H264_PICTURE_TYPE_P)
             .FrameNum(number & 0xFFFF)
-            .PicOrderCnt(number * 2 & 0xFFFF);
+            .PicOrderCnt(order[number & 63]);
         return VkVideoEncodeH264DpbSlotInfoKHR.calloc(stack)
             .sType$Default()
             .pStdReferenceInfo(std)
@@ -184,7 +192,7 @@ final class H264Codec extends VideoCodec {
             .idr_pic_id((short) keyCount)
             .primary_pic_type(key ? STD_VIDEO_H264_PICTURE_TYPE_IDR : STD_VIDEO_H264_PICTURE_TYPE_P)
             .frame_num(number & 0xFFFF)
-            .PicOrderCnt(number * 2 & 0xFFFF);
+            .PicOrderCnt(order[number & 63]);
         std.flags()
             .IdrPicFlag(key)
             .is_reference(true);

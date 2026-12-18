@@ -158,13 +158,15 @@ public final class VideoEncoder extends PictureEncoder {
         public ByteBuffer data;
         public boolean key;
         public long tag;
+        /** How many pictures were encoded since the key frame, and how many frames after it this one is. */
+        long number, frame;
     }
 
     @Lwjgl3Aware
     private static final class Slot {
 
         VkCommandBuffer cmd;
-        long fence, buffer, memory, tag;
+        long fence, buffer, memory, tag, number, frame;
         ByteBuffer mapped;
         boolean key;
     }
@@ -647,6 +649,9 @@ public final class VideoEncoder extends PictureEncoder {
         return p.get(0);
     }
 
+    /** The frame of the last key frame. */
+    private long keyTag;
+
     /** True when {@link #encode} can take a picture right now. */
     @Override
     public boolean ready() {
@@ -681,7 +686,11 @@ public final class VideoEncoder extends PictureEncoder {
             sinceKey = 0;
             idrId = idrId + 1 & 0xFFFF;
             forceKey = false;
+            keyTag = tag;
         }
+        slot.number = sinceKey;
+        slot.frame = tag - keyTag;
+        codec.time(sinceKey, slot.frame);
         slot.key = key;
         slot.tag = tag;
         // The pictures since the key frame take turns in the slots; the newest ones are compared with, newest first.
@@ -876,6 +885,8 @@ public final class VideoEncoder extends PictureEncoder {
         }
         packet.key = slot.key;
         packet.tag = slot.tag;
+        packet.number = slot.number;
+        packet.frame = slot.frame;
         busy.remove();
         returned = index;
         return packet;

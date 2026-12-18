@@ -56,6 +56,9 @@ final class CardMemory {
     private final VkQueue queue;
     private final int chunk;
     private final List<long[]> blocks = new ArrayList<>();
+    /** Bytes in the blocks of all sessions. */
+    private static final java.util.concurrent.atomic.AtomicLong HELD = new java.util.concurrent.atomic.AtomicLong();
+    private boolean told;
 
     CardMemory(VkPhysicalDevice gpu, VkDevice device, int family, Object deviceLock, int chunk) {
         this.gpu = gpu;
@@ -72,6 +75,16 @@ final class CardMemory {
 
     private static VkPhysicalDevice asked;
     private static boolean canTell;
+
+    /** What all sessions together have taken; one that is ending gives its part back. */
+    static long held() {
+        return HELD.get();
+    }
+
+    /** How much there is right now for this buffer to grow by. */
+    long room() {
+        return usable(gpu);
+    }
 
     /** How much may be taken right now; 0 when this card has no memory of its own or does not tell. */
     static synchronized long usable(VkPhysicalDevice gpu) {
@@ -95,6 +108,22 @@ final class CardMemory {
                 .memoryTypes(type)
                 .heapIndex();
             return Math.max(0, budget.heapBudget(heap) - budget.heapUsage(heap) - KEEP_FREE);
+        }
+    }
+
+    /** All of the card's memory but what is left for others; a buffer never gets bigger. */
+    static long size(VkPhysicalDevice gpu) {
+        try (MemoryStack stack = stackPush()) {
+            VkPhysicalDeviceMemoryProperties all = VkPhysicalDeviceMemoryProperties.malloc(stack);
+            vkGetPhysicalDeviceMemoryProperties(gpu, all);
+            int type = type(all, -1, VK_MEMORY_PROPERTY_DEVICE_LOCAL_BIT);
+            return type < 0 ? 0
+                : Math.max(
+                    0,
+                    all.memoryHeaps(
+                        all.memoryTypes(type)
+                            .heapIndex())
+                        .size() - KEEP_FREE);
         }
     }
 
@@ -122,20 +151,24 @@ final class CardMemory {
     /** Makes room for {@link #BLOCK} more chunks; false when the card has no more to spare. */
     boolean grow() {
         long room = usable(gpu);
-        if (room < (long) BLOCK * chunk) {
-            LOG.info(
+        // The first block may use some of what is left for others: a session that is ending may still hold the rest.
+        if (room + (blocks.isEmpty() && HELD.get() > 0 ? KEEP_FREE / 2 : 0) < (long) BLOCK * chunk) {
+            if (!told) LOG.info(
                 "The graphics card has no more room for the buffer: {} MB in it, {} MB left",
                 size() >> 20,
                 room >> 20);
+            told = true;
             return false;
         }
         long[] b = buffer(
             (long) BLOCK * chunk,
             VK_BUFFER_USAGE_TRANSFER_SRC_BIT | VK_BUFFER_USAGE_TRANSFER_DST_BIT,
             VK_MEMORY_PROPERTY_DEVICE_LOCAL_BIT);
-        if (b == null) LOG.info("The graphics card refused more room for the buffer at {} MB", size() >> 20);
+        if (b == null && !told) LOG.info("The graphics card refused more room for the buffer at {} MB", size() >> 20);
+        told = b == null;
         if (b != null) synchronized (blocks) {
             blocks.add(b);
+            HELD.addAndGet((long) BLOCK * chunk);
         }
         return b != null;
     }
@@ -188,6 +221,7 @@ final class CardMemory {
 
     /** Only once nothing is being copied any more. */
     void destroy() {
+        HELD.addAndGet(-size());
         for (long[] b : blocks) free(b);
         blocks.clear();
     }
