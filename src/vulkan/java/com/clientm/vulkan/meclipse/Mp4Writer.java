@@ -101,17 +101,16 @@ final class Mp4Writer implements Closeable {
 
     /**
      * @param header the encoder's headers, see {@link VideoEncoder#header}
-     * @param gentle see {@link DirectFile}
      * @param tracks the sound to go with it
      * @param start  the time of the first picture
      */
-    Mp4Writer(File file, VideoEncoder.Config config, byte[] header, java.util.function.BooleanSupplier gentle,
-        List<SoundTrack> tracks, long start) throws IOException {
+    Mp4Writer(File file, VideoEncoder.Config config, byte[] header, List<SoundTrack> tracks, long start)
+        throws IOException {
         this.file = file;
         this.config = config;
         this.header = header;
         for (SoundTrack t : tracks) sound.add(new Audio(t, sample(start)));
-        out = new DirectFile(file, gentle);
+        out = new DirectFile(file);
         Box ftyp = new Box("ftyp");
         ftyp.text("isom")
             .i32(0x200)

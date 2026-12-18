@@ -243,7 +243,10 @@ public final class ScreenshotTour {
     /** CLIENTM_REPLAY_AT=seconds: the benchmark saves a replay then, in place of recording all of it. */
     private static final float SAVE_AT = System.getenv("CLIENTM_REPLAY_AT") == null ? 0f
         : Float.parseFloat(System.getenv("CLIENTM_REPLAY_AT"));
-    private boolean replaySaved, aimed;
+    /** CLIENTM_REPLAY_AGAIN=seconds: saves a second replay that long after the first. */
+    private static final float SAVE_AGAIN = System.getenv("CLIENTM_REPLAY_AGAIN") == null ? 0f
+        : Float.parseFloat(System.getenv("CLIENTM_REPLAY_AGAIN"));
+    private boolean replaySaved, replaySavedAgain, aimed;
     private float mouseYaw, mousePitch, aimYaw, aimPitch;
     private float spanStart;
     private int spanFrames;
@@ -631,6 +634,10 @@ public final class ScreenshotTour {
         aimPitch = 10f + mousePitch;
         mc.thePlayer.rotationYaw = mc.thePlayer.prevRotationYaw = aimYaw;
         mc.thePlayer.rotationPitch = mc.thePlayer.prevRotationPitch = aimPitch;
+        if (SAVE_AGAIN > 0f && replaySaved && !replaySavedAgain && secs >= SAVE_AT + SAVE_AGAIN) {
+            replaySavedAgain = true;
+            com.clientm.module.impl.MeClipseModule.saveReplay();
+        }
         if (SAVE_AT > 0f && !replaySaved && secs >= SAVE_AT) {
             replaySaved = true;
             ClientM.LOG.info("MeClipse: {}", com.clientm.module.impl.MeClipseModule.status());

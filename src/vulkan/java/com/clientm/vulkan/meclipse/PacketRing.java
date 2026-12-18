@@ -48,7 +48,9 @@ final class PacketRing {
     private final int[] sizes;
     private final boolean[] keys;
     private long first, next;
-    private final long[] pins = { NONE, NONE };
+    /** Who can hold pictures: one recording and a few replays being saved at once. */
+    static final int PINS = 5;
+    private final long[] pins = { NONE, NONE, NONE, NONE, NONE };
 
     /**
      * @param startCodes whether pictures come as units with start codes (not AV1)
@@ -133,7 +135,8 @@ final class PacketRing {
         // Every start code becomes 4 bytes; they are 3 or 4 bytes long, and there are only a few.
         int room = n + (slices ? 1024 : 64);
         if (room > CHUNK) return false;
-        long pinned = Math.min(pins[0], pins[1]);
+        long pinned = NONE;
+        for (long p : pins) pinned = Math.min(pinned, p);
         while (first < next && first < pinned && (tags[(int) (first & mask)] < oldest || next - first > mask)) drop();
         if (next - first > mask) return false;
         if (current < 0 || filled + room > CHUNK) {
@@ -261,11 +264,6 @@ final class PacketRing {
         }
         pins[who] = found;
         return found;
-    }
-
-    /** Less than half is left for new pictures, so a replay being written has to hurry. */
-    synchronized boolean nearlyFull() {
-        return free.cardinality() + chunks - there < chunks / 2;
     }
 
     synchronized boolean key(long number) {

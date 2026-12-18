@@ -35,7 +35,7 @@ import me.eigenraven.lwjgl3ify.api.Lwjgl3Aware;
 public final class Recorder {
 
     private static final Logger LOG = LogManager.getLogger("ClientM/MeClipse");
-    private static final int RECORDING = 0, REPLAY = 1;
+    private static final int RECORDING = 0;
     /** Memory that stays free for the game and everything else. */
     private static final long KEEP_MEMORY = 1L << 30;
     /** Room for the disk to fall behind while only recording; used only as far as it does. */
@@ -104,7 +104,8 @@ public final class Recorder {
     private volatile boolean ready, closing;
     private volatile boolean keyWanted, startWanted;
     private volatile FileWriter recording;
-    private volatile boolean savingReplay;
+    /** The replays being saved, by the pin each holds; 0 is the recording's. */
+    private final boolean[] saving = new boolean[PacketRing.PINS];
     private long measuredAt;
     private double measured;
     private long startedAt, lastTag = -1;
@@ -205,17 +206,21 @@ public final class Recorder {
             tell("The replay buffer is not running");
             return;
         }
-        if (savingReplay) {
-            tell("Still saving the last replay");
-            return;
+        int pin = 1;
+        synchronized (saving) {
+            while (pin < saving.length && saving[pin]) pin++;
+            if (pin == saving.length) {
+                tell("Still saving the last replays");
+                return;
+            }
+            saving[pin] = true;
         }
-        savingReplay = true;
         long end = ring.next();
         long from = end == 0 ? PacketRing.NONE
-            : settings.replayBytes > 0 ? ring.pinLast(REPLAY, settings.replayBytes)
-                : ring.pinFrom(REPLAY, ring.tag(end - 1) - (long) settings.replaySeconds * settings.video.fps);
+            : settings.replayBytes > 0 ? ring.pinLast(pin, settings.replayBytes)
+                : ring.pinFrom(pin, ring.tag(end - 1) - (long) settings.replaySeconds * settings.video.fps);
         if (from == PacketRing.NONE) {
-            savingReplay = false;
+            done(pin);
             tell("Nothing in the replay buffer yet");
             return;
         }
@@ -226,7 +231,7 @@ public final class Recorder {
             ring.usedBytes() >> 20,
             ring.capacity() >> 20,
             (ring.tag(end - 1) - ring.oldest()) / settings.video.fps);
-        FileWriter w = new FileWriter("Replay", REPLAY, from);
+        FileWriter w = new FileWriter("Replay", pin, from);
         w.end = end;
         long seconds = (ring.tag(end - 1) - ring.tag(from)) / settings.video.fps;
         boolean full = settings.replayBytes == 0 && seconds < settings.replaySeconds
@@ -236,6 +241,19 @@ public final class Recorder {
                 + (full ? ": more did not fit in the free memory. Closing other programs helps" : "..."));
         WRITING.incrementAndGet();
         w.start();
+    }
+
+    private void done(int pin) {
+        synchronized (saving) {
+            saving[pin] = false;
+        }
+    }
+
+    private boolean savingReplay() {
+        synchronized (saving) {
+            for (int i = 1; i < saving.length; i++) if (saving[i]) return true;
+            return false;
+        }
     }
 
     /** One line for the menu. */
@@ -268,18 +286,30 @@ public final class Recorder {
     private static volatile long lastWrite;
 
     private static void waitForFiles(java.util.function.BooleanSupplier unfinished) throws InterruptedException {
+        waitForFiles(unfinished, null);
+    }
+
+    /** @param meanwhile run every 20 ms, or null */
+    private static void waitForFiles(java.util.function.BooleanSupplier unfinished, Runnable meanwhile)
+        throws InterruptedException {
         long start = System.nanoTime();
-        while (unfinished.getAsBoolean() && System.nanoTime() - Math.max(start, lastWrite) < 60_000_000_000L)
+        while (unfinished.getAsBoolean() && System.nanoTime() - Math.max(start, lastWrite) < 60_000_000_000L) {
+            if (meanwhile != null) meanwhile.run();
             Thread.sleep(20);
+        }
     }
 
     private static final java.util.Set<Thread> ALIVE = java.util.concurrent.ConcurrentHashMap.newKeySet();
 
-    /** Waits for sessions that are still finishing their files and freeing their memory. */
-    public static void waitForAll() {
+    /**
+     * Waits for sessions that are still finishing their files and freeing their memory.
+     *
+     * @param meanwhile run every 20 ms while waiting, or null
+     */
+    public static void waitForAll(Runnable meanwhile) {
         try {
             // The video is only playable once its end is written, so quitting the game has to wait for it.
-            waitForFiles(() -> isWriting() || !ALIVE.isEmpty());
+            waitForFiles(() -> isWriting() || !ALIVE.isEmpty(), meanwhile);
         } catch (InterruptedException e) {
             Thread.currentThread()
                 .interrupt();
@@ -528,9 +558,9 @@ public final class Recorder {
         FileWriter w = recording;
         if (w != null) w.finish();
         try {
-            waitForFiles(() -> recording != null || savingReplay);
+            waitForFiles(() -> recording != null || savingReplay());
         } catch (InterruptedException ignored) {}
-        boolean idle = recording == null && !savingReplay;
+        boolean idle = recording == null && !savingReplay();
         // Pictures the game still records into (only after an error) must reach the graphics card before freeing.
         long wait = System.currentTimeMillis() + 2000;
         while (outstanding.get() > shots.size() && System.currentTimeMillis() < wait) {
@@ -597,7 +627,6 @@ public final class Recorder {
                     file,
                     settings.video,
                     encoder.header(),
-                    () -> pin == REPLAY && !ring.nearlyFull(),
                     sound == null ? new java.util.ArrayList<>() : sound.tracks(),
                     ring.tag(from))) {
                     out = w;
@@ -610,7 +639,7 @@ public final class Recorder {
                 WRITING.decrementAndGet();
                 ring.pin(pin, PacketRing.NONE);
                 if (pin == RECORDING) recording = null;
-                else savingReplay = false;
+                else done(pin);
             }
             Mp4Writer w = out;
             if (problem != null) say.accept("Could not write the video: " + problem);
@@ -624,7 +653,7 @@ public final class Recorder {
                     bytes >> 20,
                     behind);
                 tell(
-                    (pin == REPLAY ? "Clip saved (" : "Recording saved (") + clock(w.length() / settings.video.fps)
+                    (pin != RECORDING ? "Clip saved (" : "Recording saved (") + clock(w.length() / settings.video.fps)
                         + ", "
                         + (bytes >> 20)
                         + " MB)"

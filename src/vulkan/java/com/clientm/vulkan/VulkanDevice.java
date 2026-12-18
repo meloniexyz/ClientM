@@ -1299,7 +1299,7 @@ final class VulkanDevice {
         if (device != null) {
             drainSubmits();
             submitter.shutdown();
-            MeClipse.shutdown();
+            MeClipse.shutdown(org.lwjgl.sdl.SDLEvents::SDL_PumpEvents);
             waitIdle();
             savePipelineCache();
             try {

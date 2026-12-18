@@ -261,12 +261,17 @@ public final class MeClipse {
         if (s != null) s.close();
     }
 
-    /** Before the Vulkan device goes away. */
-    static void shutdown() {
+    /**
+     * Before the Vulkan device goes away.
+     *
+     * @param meanwhile keeps the window answering Windows while videos are still being written, which can take a
+     *                  minute; without it Windows takes the game for frozen and ends it, and the videos are cut off
+     */
+    static void shutdown(Runnable meanwhile) {
         Recorder s = session;
         session = null;
-        if (s != null) s.closeAndWait();
-        Recorder.waitForAll();
+        if (s != null) s.close();
+        Recorder.waitForAll(meanwhile);
     }
 
     public static void toggleRecording() {
