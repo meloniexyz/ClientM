@@ -49,6 +49,8 @@ public final class Capes {
         /** The download failed (no connection, a server error) and is tried again at retryAt. */
         volatile boolean failed;
         long retryAt;
+        /** OptiFine has answered that this player has none. */
+        volatile boolean none;
 
         Entry(String name) {
             this.name = name;
@@ -95,11 +97,37 @@ public final class Capes {
         return e.texture;
     }
 
+    /** Asks again for one player's cape, which may have been changed. Client thread, not while drawing. */
+    public static void refresh(String name) {
+        Entry e = CAPES.remove(name);
+        if (e != null && e.texture != null) Minecraft.getMinecraft()
+            .getTextureManager()
+            .deleteTexture(e.texture);
+        optifine(name);
+    }
+
+    /** Whether this player's OptiFine cape is already here; asks for nothing. */
+    public static boolean has(String name) {
+        Entry e = CAPES.get(name);
+        return e != null && e.texture != null;
+    }
+
+    /** What to tell a player looking at their own OptiFine cape. */
+    public static String describe(String name) {
+        Entry e = CAPES.get(name);
+        if (e != null && e.texture != null) return "Seen by OptiFine and ClientM players";
+        if (e != null && e.none) return "No OptiFine cape found for " + name;
+        return e != null && e.failed ? "Could not load your OptiFine cape" : "Loading your OptiFine cape...";
+    }
+
     private static void download(Entry e) {
         DOWNLOADS.execute(() -> {
             try {
                 Http.Response r = Http.get(ADDRESS + e.name + ".png", null, 10000);
-                if (r.code == 404) return; // no cape
+                if (r.code == 404) {
+                    e.none = true;
+                    return;
+                }
                 if (r.code != 200) throw new java.io.IOException("HTTP " + r.code);
                 BufferedImage image = ImageIO.read(new ByteArrayInputStream(r.body));
                 if (image == null || image.getWidth() > MAX_SIDE || image.getHeight() > MAX_SIDE) return;

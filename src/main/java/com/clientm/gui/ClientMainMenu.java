@@ -25,7 +25,7 @@ import cpw.mods.fml.common.eventhandler.SubscribeEvent;
  * colour on top, faint plank lines, soft glows, and square raised buttons. It replaces the vanilla title screen (and
  * its animated panorama, which is the most expensive thing vanilla draws in a menu); everything here is flat
  * rectangles and text. Left of the buttons stands the player in their skin, with the skin changer (see
- * {@link SkinChanger}).
+ * {@link SkinPanel}).
  */
 public class ClientMainMenu extends GuiScreen {
 
@@ -44,8 +44,13 @@ public class ClientMainMenu extends GuiScreen {
     private static final int ROW_H = 20;
     private static final String COPYRIGHT = "Copyright Mojang AB. Do not distribute!";
 
-    private SmoothFont font, bold, logo, tiny;
+    SmoothFont font, bold, tiny;
+    private SmoothFont logo;
+    private final SkinPanel skin = new SkinPanel(this);
     private int top;
+    /** How lit each button is, 0 to 1: they fade instead of switching. */
+    private final float[] lit = new float[LABELS.length];
+    private long lastFrame;
     /** True while the account list under the account button is open. */
     private boolean accountsOpen;
 
@@ -69,6 +74,11 @@ public class ClientMainMenu extends GuiScreen {
         top = (height - total) / 2;
     }
 
+    @Override
+    public void onGuiClosed() {
+        skin.type(false);
+    }
+
     private int buttonY(int i) {
         return top + 34 + 18 + i * (BTN_H + GAP);
     }
@@ -88,14 +98,14 @@ public class ClientMainMenu extends GuiScreen {
      * A rectangle. The alpha test is off while it is drawn: with it on, the game throws away anything fainter than
      * 10%, which is every plank line and glow here.
      */
-    private static void fill(int x, int y, int w, int h, int argb) {
+    static void fill(int x, int y, int w, int h, int argb) {
         GL11.glDisable(GL11.GL_ALPHA_TEST);
         Gui.drawRect(x, y, x + w, y + h, argb);
         GL11.glEnable(GL11.GL_ALPHA_TEST);
     }
 
     /** A flat card: a see-through fill over the panel colour, a thin frame and a heavier bottom edge. */
-    private static void card(int x, int y, int w, int h, int fill, int frame) {
+    static void card(int x, int y, int w, int h, int fill, int frame) {
         fill(x, y, w, h, Theme.opaque(Theme.PANEL));
         fill(x, y, w, h, frame);
         fill(x + 1, y + 1, w - 2, h - 2, Theme.opaque(Theme.PANEL));
@@ -109,26 +119,49 @@ public class ClientMainMenu extends GuiScreen {
         for (int lx = x + 35; lx < x + w; lx += 36) fill(lx, y, 1, h, Theme.alpha(Theme.WOOD, 0x0D));
     }
 
-    /** A button at rest: a top-to-bottom fill with a dark border and a light top edge, sitting on a shadow. */
-    private void woodButton(String label, int x, int y, int w, int h) {
-        fill(x, y + h, w, 2, 0x66000000);
-        fill(x, y, w, h, Theme.opaque(Theme.BTN_EDGE));
-        drawGradientRect(x + 1, y + 1, x + w - 1, y + h - 1, Theme.opaque(Theme.BTN_TOP), Theme.opaque(Theme.BTN_BOT));
-        fill(x + 1, y + 1, w - 2, 1, 0x2EFFFFFF);
-        fill(x + 1, y + h - 3, w - 2, 2, 0x2E000000);
-        font.draw(label, x + (w - font.width(label)) / 2, y + 8, Theme.BTN_TEXT);
+    /**
+     * A button: a flat see-through fill in Minecraft's shape, with a dark outline that leaves the corners out, a light
+     * top and left edge and a dark bottom one.
+     *
+     * @param lit from 0 (at rest) to 1 (under the pointer: the accent colour)
+     */
+    void button(String label, int x, int y, int w, int h, float lit) {
+        // Under the pointer it lifts by a pixel and glows
+        if (lit > 0.01F) Glow.draw(x + w / 2F, y + h / 2F, w / 2F + 18, h / 2F + 14, Theme.ACCENT, 0.3F * lit);
+        GL11.glPushMatrix();
+        GL11.glTranslatef(0F, -lit, 0F);
+        int edge = Theme.LIGHT ? Theme.alpha(Theme.WOOD, 0xB0) : 0xB0000000;
+        fill(x + 1, y, w - 2, 1, edge);
+        fill(x + 1, y + h - 1, w - 2, 1, edge);
+        fill(x, y + 1, 1, h - 2, edge);
+        fill(x + w - 1, y + 1, 1, h - 2, edge);
+        fill(
+            x + 1,
+            y + 1,
+            w - 2,
+            h - 2,
+            Theme.alpha(mix(Theme.WOOD, Theme.ACCENT, lit), 0x40 + Math.round(lit * 0x90)));
+        int light = Theme.alpha(mix(0xFFFFFF, 0xFFB0B8, lit), 0x30 + Math.round(lit * 0x40));
+        fill(x + 1, y + 1, w - 2, 1, light);
+        fill(x + 1, y + 2, 1, h - 5, light);
+        fill(x + 1, y + h - 3, w - 2, 2, 0x66000000);
+        String text = font.trim(label, w - 6);
+        float tx = x + (w - font.width(text)) / 2F;
+        int ty = y + (h - 6) / 2 - 1, ink = mix(Theme.TEXT, 0xFFFFFF, lit);
+        // A dark copy under dark letters would only blur them
+        if (Theme.LIGHT && lit < 0.5F) font.draw(text, tx, ty, ink);
+        else font.drawShadowed(text, tx, ty, ink);
+        GL11.glPopMatrix();
     }
 
-    /** The button under the pointer: the accent, lifted a pixel, glowing, with a light top and a dark bottom edge. */
-    private void accentButton(String label, int x, int y, int w, int h) {
-        Glow.draw(x + w / 2f, y + h / 2f, w / 2f + 34, h / 2f + 22, Theme.ACCENT, 0.38f);
-        y--;
-        fill(x, y + h, w, 3, 0x80000000);
-        fill(x, y, w, h, Theme.opaque(Theme.ACCENT_EDGE));
-        fill(x + 1, y + 1, w - 2, h - 2, Theme.opaque(Theme.ACCENT_D));
-        fill(x + 1, y + 1, w - 2, 1, Theme.opaque(Theme.ACCENT_HI));
-        fill(x + 1, y + h - 3, w - 2, 2, Theme.opaque(Theme.ACCENT_DD));
-        bold.drawShadowed(label, x + (w - bold.width(label)) / 2, y + 8, 0xFFFFFF);
+    /** The colour (0xRRGGBB) the given part of the way from a to b. */
+    static int mix(int a, int b, float part) {
+        int out = 0;
+        for (int shift = 16; shift >= 0; shift -= 8) {
+            int from = a >> shift & 255, to = b >> shift & 255;
+            out = out << 8 | Math.round(from + (to - from) * Math.max(0F, Math.min(1F, part)));
+        }
+        return out;
     }
 
     // ------------------------------------------------------------------ drawing
@@ -157,125 +190,23 @@ public class ClientMainMenu extends GuiScreen {
 
         int x = (width - BTN_W) / 2;
         int hover = accountsOpen ? -1 : buttonAt(mouseX, mouseY);
+        long now = System.nanoTime();
+        float seconds = lastFrame == 0 ? 0F : Math.min(0.1F, (now - lastFrame) / 1e9F);
+        lastFrame = now;
+        float fade = 1F - (float) Math.exp(-seconds * 16F);
         for (int i = 0; i < LABELS.length; i++) {
-            if (i == hover) accentButton(LABELS[i], x, buttonY(i), BTN_W, BTN_H);
-            else woodButton(LABELS[i], x, buttonY(i), BTN_W, BTN_H);
+            lit[i] += ((i == hover ? 1F : 0F) - lit[i]) * fade;
+            button(LABELS[i], x, buttonY(i), BTN_W, BTN_H, lit[i]);
         }
 
-        drawSkin(mouseX, mouseY);
+        skin.layout((width - BTN_W) / 2, ACC_Y + ACC_H + 4, height - 24);
+        skin.draw(mouseX, mouseY, accountsOpen);
         drawAccounts(mouseX, mouseY);
 
         // The running version, bottom left: name in grey, number in the accent colour so it stands out.
         font.draw("ClientM ", 6, height - 12, TEXT_2);
         font.draw(Tags.VERSION, 6 + font.width("ClientM "), height - 12, Theme.ACCENT_TEXT);
         font.draw(COPYRIGHT, width - 6 - font.width(COPYRIGHT), height - 12, TEXT_3);
-    }
-
-    // ------------------------------------------------------------------ skin changer (left)
-
-    private static final int SKIN_BUTTONS = 3;
-    private static final int SKIN_GAP = 4;
-    /** Degrees the model is turned (it starts looking towards the buttons); dragging turns it. */
-    private float skinYaw = -25F;
-    private boolean skinTurning;
-    private int skinDragX;
-
-    private int skinW() {
-        return Math.min(116, (width - BTN_W) / 2 - 12);
-    }
-
-    private int skinX() {
-        return ((width - BTN_W) / 2 - skinW()) / 2;
-    }
-
-    private float skinScale() {
-        // What is left between the account button's row and the version line, without the card's edges, its buttons
-        // and the two lines of text under it
-        int room = height - 24 - (ACC_Y + ACC_H + 4) - 16 - 20 - SKIN_BUTTONS * (BTN_H + SKIN_GAP);
-        return Math.max(1F, Math.min(5F, Math.min((skinW() - 12) / 18F, room / SkinModel.HEIGHT)));
-    }
-
-    private int skinModelH() {
-        return Math.round(SkinModel.HEIGHT * skinScale());
-    }
-
-    private int skinH() {
-        return 16 + skinModelH() + SKIN_BUTTONS * (BTN_H + SKIN_GAP);
-    }
-
-    private int skinY() {
-        int from = ACC_Y + ACC_H + 4, to = height - 24 - 20;
-        return from + Math.max(0, (to - from - skinH()) / 2);
-    }
-
-    private int skinButtonY(int i) {
-        return skinY() + 14 + skinModelH() + i * (BTN_H + SKIN_GAP);
-    }
-
-    private int skinButtonAt(int mx, int my) {
-        if (mx < skinX() + 6 || mx >= skinX() + skinW() - 6) return -1;
-        for (int i = 0; i < SKIN_BUTTONS; i++) if (my >= skinButtonY(i) && my < skinButtonY(i) + BTN_H) return i;
-        return -1;
-    }
-
-    private void drawSkin(int mx, int my) {
-        SkinChanger.update();
-        int x = skinX(), y = skinY(), w = skinW();
-        fill(x + 2, y + 2, w, skinH(), 0x50000000);
-        card(x, y, w, skinH(), Theme.alpha(Theme.WOOD, 0x10), Theme.alpha(Theme.WOOD, 0x70));
-        SkinModel.draw(SkinChanger.texture(), SkinChanger.slim(), x + w / 2F, y + 8, skinScale(), skinYaw);
-
-        String arms = SkinChanger.slim() ? "Arms: slim" : "Arms: wide";
-        String[] labels = SkinChanger.hasPending() ? new String[] { "Apply", arms, "Cancel" }
-            : new String[] { "Change skin", arms, "Cape editor" };
-        int hover = accountsOpen || SkinChanger.busy() ? -1 : skinButtonAt(mx, my);
-        for (int i = 0; i < SKIN_BUTTONS; i++) {
-            if (i == hover) accentButton(labels[i], x + 6, skinButtonY(i), w - 12, BTN_H);
-            else woodButton(labels[i], x + 6, skinButtonY(i), w - 12, BTN_H);
-        }
-
-        String rest = SkinChanger.status();
-        // Up to two lines under the card
-        for (int i = 0; i < 2 && rest != null && !rest.isEmpty(); i++) {
-            String part = tiny.trim(rest, w + 8);
-            int space = part.length() < rest.length() ? part.lastIndexOf(' ') : -1;
-            if (space > 0) part = part.substring(0, space);
-            tiny.draw(part, x + (w - tiny.width(part)) / 2F, y + skinH() + 5 + i * 9, Theme.ACCENT_TEXT);
-            rest = rest.substring(part.length())
-                .trim();
-        }
-    }
-
-    /** True when the click was on the skin changer. */
-    private boolean clickSkin(int mx, int my) {
-        int i = skinButtonAt(mx, my);
-        if (i >= 0) {
-            if (SkinChanger.busy()) return true;
-            click();
-            boolean pending = SkinChanger.hasPending();
-            if (i == 1) SkinChanger.toggleArms();
-            else if (i == 0 && pending) SkinChanger.apply();
-            else if (i == 0) SkinChanger.pick();
-            else if (pending) SkinChanger.cancel();
-            else com.clientm.render.Capes.openEditor(SkinChanger::sayLater);
-            return true;
-        }
-        if (mx < skinX() || mx >= skinX() + skinW() || my < skinY() || my >= skinY() + skinH()) return false;
-        skinTurning = true;
-        skinDragX = mx;
-        return true;
-    }
-
-    @Override
-    protected void mouseClickMove(int mouseX, int mouseY, int button, long timeSinceClick) {
-        if (!skinTurning) return;
-        skinYaw = (skinYaw - (mouseX - skinDragX) * 2F) % 360F;
-        skinDragX = mouseX;
-    }
-
-    @Override
-    protected void mouseMovedOrUp(int mouseX, int mouseY, int which) {
-        if (which == 0) skinTurning = false;
     }
 
     // ------------------------------------------------------------------ account switcher (top right)
@@ -353,6 +284,7 @@ public class ClientMainMenu extends GuiScreen {
 
     @Override
     protected void mouseClicked(int mouseX, int mouseY, int button) {
+        skin.type(false);
         if (button != 0) return;
         if (onAccountButton(mouseX, mouseY)) {
             accountsOpen = !accountsOpen;
@@ -369,7 +301,7 @@ public class ClientMainMenu extends GuiScreen {
             accountsOpen = false;
             return;
         }
-        if (clickSkin(mouseX, mouseY)) return;
+        if (skin.click(mouseX, mouseY)) return;
         int i = buttonAt(mouseX, mouseY);
         if (i < 0) return;
         click();
@@ -379,13 +311,14 @@ public class ClientMainMenu extends GuiScreen {
         else mc.shutdown();
     }
 
-    private void click() {
+    void click() {
         mc.getSoundHandler()
             .playSound(PositionedSoundRecord.func_147674_a(new ResourceLocation("gui.button.press"), 1.0F));
     }
 
     @Override
     protected void keyTyped(char typed, int key) {
-        // Escape does nothing on the title screen, as in vanilla.
+        // Escape does nothing else on the title screen, as in vanilla.
+        skin.key(typed, key);
     }
 }
