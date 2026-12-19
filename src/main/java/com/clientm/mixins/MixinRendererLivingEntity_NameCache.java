@@ -11,6 +11,8 @@ import org.spongepowered.asm.mixin.Mixin;
 import org.spongepowered.asm.mixin.injection.At;
 import org.spongepowered.asm.mixin.injection.Redirect;
 
+import com.clientm.module.impl.NametagColoursModule;
+
 /**
  * The nametag text of each entity is worked out once per game tick instead of on every frame. Vanilla formats the
  * display
@@ -36,7 +38,7 @@ public abstract class MixinRendererLivingEntity_NameCache {
         }
         String s = clientm$names.get(entity);
         if (s == null) {
-            s = name.getFormattedText();
+            s = NametagColoursModule.recolour(entity, name.getFormattedText());
             clientm$names.put(entity, s);
         }
         return s;

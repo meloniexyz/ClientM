@@ -27,6 +27,7 @@ import com.clientm.setting.IntSetting;
 import com.clientm.setting.KeySetting;
 import com.clientm.setting.NumberSetting;
 import com.clientm.setting.Setting;
+import com.clientm.setting.TextFieldSetting;
 
 /**
  * The whole ClientM interface in one screen ("Glass" layout). The game stays visible behind a see-through panel: on
@@ -137,6 +138,7 @@ public class ClientScreen extends GuiScreen {
     public void onGuiClosed() {
         Keyboard.enableRepeatEvents(false);
         ClientM.modules.editing = false;
+        TextFieldSetting.typing = null;
         if (NumberSetting.typing != null) MeClipseModule.finishTyping();
         ClientM.modules.save();
     }
@@ -589,6 +591,18 @@ public class ClientScreen extends GuiScreen {
                 text(s.name, mx + 6, y + 5, TEXT);
                 String v = f.trim(((InfoSetting) s).text.get(), lw - 24 - f.width(s.name));
                 text(v, right - 6 - f.width(v), y + 5, TEXT_2);
+            } else if (s instanceof TextFieldSetting) {
+                // A wider field; while typing, the end of a long text is what shows
+                int w = textFieldW(), x = right - 6 - w;
+                boolean typing = TextFieldSetting.typing == s;
+                String v = ((TextFieldSetting) s).value;
+                text(f.trim(s.name, lw - w - 20), mx + 6, y + 5, TEXT);
+                outlined(x, y + 1, w, 14, 2, typing || hover ? ACCENT : TILE_EDGE, Theme.opaque(Theme.FIELD));
+                if (typing) {
+                    while (f.width(v) > w - 16) v = v.substring(1);
+                    text(v + ((System.currentTimeMillis() / 400) % 2 == 0 ? "_" : ""), x + 5, y + 4, TEXT);
+                } else if (v.isEmpty()) text("Click to type", x + 5, y + 4, TEXT_3);
+                else text(f.trim(v, w - 10), x + 5, y + 4, TEXT);
             } else if (s instanceof NumberSetting) {
                 // A field to type the number into
                 int x = right - 6 - SLIDER_W;
@@ -626,6 +640,10 @@ public class ClientScreen extends GuiScreen {
             }
         }
         scrollbar(sx + sw - 5, bodyY, bodyH, rows * ROW, listScroll);
+    }
+
+    private int textFieldW() {
+        return Math.min(220, mw - 80);
     }
 
     /** What the MeClipse setting under the mouse does, in up to two lines under the title; else the status. */
@@ -822,6 +840,7 @@ public class ClientScreen extends GuiScreen {
             return;
         }
         if (NumberSetting.typing != null) MeClipseModule.finishTyping();
+        TextFieldSetting.typing = null;
         if (!panelOpen) {
             if (button == 0 && in(mouseX, mouseY, reopenX(), 6, 60, 16)) {
                 panelOpen = true;
@@ -933,6 +952,8 @@ public class ClientScreen extends GuiScreen {
             // Left half of the selector goes back, anywhere else on the row goes forward.
             ((ChoiceSetting) s).step(mouseX >= right - 6 - SLIDER_W && mouseX < right - 6 - SLIDER_W / 2 ? -1 : 1);
             selected.onSettingsChanged();
+        } else if (s instanceof TextFieldSetting) {
+            TextFieldSetting.typing = (TextFieldSetting) s;
         } else if (s instanceof NumberSetting) {
             ((NumberSetting) s).startTyping();
         } else if (s instanceof IntSetting && mouseX >= right - 10 - SLIDER_W) {
@@ -952,6 +973,10 @@ public class ClientScreen extends GuiScreen {
             // Esc clears the key, as in Controls
             binding.bind(key == Keyboard.KEY_ESCAPE ? Keyboard.KEY_NONE : key);
             binding = null;
+            return;
+        }
+        if (TextFieldSetting.typing != null) {
+            TextFieldSetting.key(c, key);
             return;
         }
         if (MeClipseModule.typingKey(c, key)) return;

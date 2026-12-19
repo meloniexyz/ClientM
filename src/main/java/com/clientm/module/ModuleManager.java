@@ -127,6 +127,10 @@ public class ModuleManager {
         register(new com.clientm.module.impl.FreelookModule());
         register(new com.clientm.module.impl.NullMoveModule());
         register(new com.clientm.module.impl.KangetsuLyricsModule());
+        register(new com.clientm.module.impl.WaypointsModule());
+        register(new com.clientm.module.impl.AutoTextModule());
+        register(new com.clientm.module.impl.NametagColoursModule());
+        register(new com.clientm.module.impl.TeamViewModule());
         load();
         ClientRegistry.registerKeyBinding(menuKey);
         FMLCommonHandler.instance()
@@ -346,6 +350,15 @@ public class ModuleManager {
         // #endif
     }
 
+    /** Waypoints and Team View: over the finished world, under the hand and the HUD. */
+    @SubscribeEvent
+    public void onWorldLast(net.minecraftforge.client.event.RenderWorldLastEvent event) {
+        Minecraft mc = Minecraft.getMinecraft();
+        if (mc.thePlayer == null || mc.gameSettings.hideGUI) return;
+        com.clientm.module.impl.WaypointsModule.drawWorld();
+        com.clientm.module.impl.TeamViewModule.drawWorld(event.partialTicks);
+    }
+
     /** The crosshair is drawn every frame (outside the HUD cache): the custom crosshair and the hit marker go here. */
     @SubscribeEvent
     public void onCrosshairPre(RenderGameOverlayEvent.Pre event) {
@@ -353,12 +366,14 @@ public class ModuleManager {
         if (!com.clientm.module.impl.CrosshairModule.active()) return;
         event.setCanceled(true);
         com.clientm.module.impl.CrosshairModule.draw(event.resolution);
+        com.clientm.module.impl.TeamViewModule.drawArrows(event.resolution);
         com.clientm.module.impl.HitMarkerModule.draw(event.resolution);
     }
 
     @SubscribeEvent
     public void onCrosshairPost(RenderGameOverlayEvent.Post event) {
         if (event.type != RenderGameOverlayEvent.ElementType.CROSSHAIRS) return;
+        com.clientm.module.impl.TeamViewModule.drawArrows(event.resolution);
         com.clientm.module.impl.HitMarkerModule.draw(event.resolution);
     }
 
