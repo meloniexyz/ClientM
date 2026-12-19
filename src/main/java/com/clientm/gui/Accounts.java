@@ -58,6 +58,8 @@ public final class Accounts {
     private static final List<Account> LIST = new ArrayList<>();
     /** Skins fetched in the game, by account id, for accounts without a face picture from the launcher. */
     private static final Map<String, ResourceLocation> SKINS = new HashMap<>();
+    /** Faces of skins applied in the game, by account id without dashes. */
+    private static final Map<String, ResourceLocation> NEW_FACES = new HashMap<>();
     private static boolean loaded;
 
     private Accounts() {}
@@ -118,12 +120,31 @@ public final class Accounts {
         ClientM.LOG.info("Switched account to {}", a.name);
     }
 
+    /** The account has a new skin (64 x 64): its face from now on. */
+    static void newSkin(String id, BufferedImage skin) {
+        BufferedImage face = new BufferedImage(8, 8, BufferedImage.TYPE_INT_ARGB);
+        java.awt.Graphics2D g = face.createGraphics();
+        g.drawImage(skin.getSubimage(8, 8, 8, 8), 0, 0, null);
+        g.drawImage(skin.getSubimage(40, 8, 8, 8), 0, 0, null);
+        g.dispose();
+        NEW_FACES.put(
+            id,
+            Minecraft.getMinecraft()
+                .getTextureManager()
+                .getDynamicTextureLocation("clientm_face", new DynamicTexture(face)));
+    }
+
     /** Draws the head of the given account (null for the current one) as a size x size square. */
     public static void drawFace(Account a, int x, int y, int size) {
         Minecraft mc = Minecraft.getMinecraft();
         String uuid = a != null ? a.uuid
             : mc.getSession()
                 .getPlayerID();
+        ResourceLocation changed = NEW_FACES.isEmpty() || uuid == null ? null : NEW_FACES.get(uuid.replace("-", ""));
+        if (changed != null) {
+            quad(changed, x, y, size, 0F, 0F, 1F, 1F);
+            return;
+        }
         if (a == null) for (Account o : all()) if (isCurrent(o)) a = o;
         if (a != null && a.facePath != null) {
             if (a.face == null) a.face = loadFace(a);

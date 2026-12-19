@@ -24,7 +24,8 @@ import cpw.mods.fml.common.eventhandler.SubscribeEvent;
  * the account at the top right) drawn in the launcher's look and theme (see {@link Theme}): a strip of the accent
  * colour on top, faint plank lines, soft glows, and square raised buttons. It replaces the vanilla title screen (and
  * its animated panorama, which is the most expensive thing vanilla draws in a menu); everything here is flat
- * rectangles and text.
+ * rectangles and text. Left of the buttons stands the player in their skin, with the skin changer (see
+ * {@link SkinChanger}).
  */
 public class ClientMainMenu extends GuiScreen {
 
@@ -161,12 +162,120 @@ public class ClientMainMenu extends GuiScreen {
             else woodButton(LABELS[i], x, buttonY(i), BTN_W, BTN_H);
         }
 
+        drawSkin(mouseX, mouseY);
         drawAccounts(mouseX, mouseY);
 
         // The running version, bottom left: name in grey, number in the accent colour so it stands out.
         font.draw("ClientM ", 6, height - 12, TEXT_2);
         font.draw(Tags.VERSION, 6 + font.width("ClientM "), height - 12, Theme.ACCENT_TEXT);
         font.draw(COPYRIGHT, width - 6 - font.width(COPYRIGHT), height - 12, TEXT_3);
+    }
+
+    // ------------------------------------------------------------------ skin changer (left)
+
+    private static final int SKIN_BUTTONS = 3;
+    private static final int SKIN_GAP = 4;
+    /** Degrees the model is turned (it starts looking towards the buttons); dragging turns it. */
+    private float skinYaw = -25F;
+    private boolean skinTurning;
+    private int skinDragX;
+
+    private int skinW() {
+        return Math.min(116, (width - BTN_W) / 2 - 12);
+    }
+
+    private int skinX() {
+        return ((width - BTN_W) / 2 - skinW()) / 2;
+    }
+
+    private float skinScale() {
+        // What is left between the account button's row and the version line, without the card's edges, its buttons
+        // and the two lines of text under it
+        int room = height - 24 - (ACC_Y + ACC_H + 4) - 16 - 20 - SKIN_BUTTONS * (BTN_H + SKIN_GAP);
+        return Math.max(1F, Math.min(5F, Math.min((skinW() - 12) / 18F, room / SkinModel.HEIGHT)));
+    }
+
+    private int skinModelH() {
+        return Math.round(SkinModel.HEIGHT * skinScale());
+    }
+
+    private int skinH() {
+        return 16 + skinModelH() + SKIN_BUTTONS * (BTN_H + SKIN_GAP);
+    }
+
+    private int skinY() {
+        int from = ACC_Y + ACC_H + 4, to = height - 24 - 20;
+        return from + Math.max(0, (to - from - skinH()) / 2);
+    }
+
+    private int skinButtonY(int i) {
+        return skinY() + 14 + skinModelH() + i * (BTN_H + SKIN_GAP);
+    }
+
+    private int skinButtonAt(int mx, int my) {
+        if (mx < skinX() + 6 || mx >= skinX() + skinW() - 6) return -1;
+        for (int i = 0; i < SKIN_BUTTONS; i++) if (my >= skinButtonY(i) && my < skinButtonY(i) + BTN_H) return i;
+        return -1;
+    }
+
+    private void drawSkin(int mx, int my) {
+        SkinChanger.update();
+        int x = skinX(), y = skinY(), w = skinW();
+        fill(x + 2, y + 2, w, skinH(), 0x50000000);
+        card(x, y, w, skinH(), Theme.alpha(Theme.WOOD, 0x10), Theme.alpha(Theme.WOOD, 0x70));
+        SkinModel.draw(SkinChanger.texture(), SkinChanger.slim(), x + w / 2F, y + 8, skinScale(), skinYaw);
+
+        String arms = SkinChanger.slim() ? "Arms: slim" : "Arms: wide";
+        String[] labels = SkinChanger.hasPending() ? new String[] { "Apply", arms, "Cancel" }
+            : new String[] { "Change skin", arms, "Cape editor" };
+        int hover = accountsOpen || SkinChanger.busy() ? -1 : skinButtonAt(mx, my);
+        for (int i = 0; i < SKIN_BUTTONS; i++) {
+            if (i == hover) accentButton(labels[i], x + 6, skinButtonY(i), w - 12, BTN_H);
+            else woodButton(labels[i], x + 6, skinButtonY(i), w - 12, BTN_H);
+        }
+
+        String rest = SkinChanger.status();
+        // Up to two lines under the card
+        for (int i = 0; i < 2 && rest != null && !rest.isEmpty(); i++) {
+            String part = tiny.trim(rest, w + 8);
+            int space = part.length() < rest.length() ? part.lastIndexOf(' ') : -1;
+            if (space > 0) part = part.substring(0, space);
+            tiny.draw(part, x + (w - tiny.width(part)) / 2F, y + skinH() + 5 + i * 9, Theme.ACCENT_TEXT);
+            rest = rest.substring(part.length())
+                .trim();
+        }
+    }
+
+    /** True when the click was on the skin changer. */
+    private boolean clickSkin(int mx, int my) {
+        int i = skinButtonAt(mx, my);
+        if (i >= 0) {
+            if (SkinChanger.busy()) return true;
+            click();
+            boolean pending = SkinChanger.hasPending();
+            if (i == 1) SkinChanger.toggleArms();
+            else if (i == 0 && pending) SkinChanger.apply();
+            else if (i == 0) SkinChanger.pick();
+            else if (pending) SkinChanger.cancel();
+            else com.clientm.render.Capes.openEditor(SkinChanger::sayLater);
+            return true;
+        }
+        if (mx < skinX() || mx >= skinX() + skinW() || my < skinY() || my >= skinY() + skinH()) return false;
+        skinTurning = true;
+        skinDragX = mx;
+        return true;
+    }
+
+    @Override
+    protected void mouseClickMove(int mouseX, int mouseY, int button, long timeSinceClick) {
+        if (!skinTurning) return;
+        skinYaw = (skinYaw - (mouseX - skinDragX) * 2F) % 360F;
+        skinDragX = mouseX;
+    }
+
+    @Override
+    protected void mouseMovedOrUp(int mouseX, int mouseY, int which) {
+        if (which == 0) skinTurning = false;
     }
 
     // ------------------------------------------------------------------ account switcher (top right)
@@ -260,6 +369,7 @@ public class ClientMainMenu extends GuiScreen {
             accountsOpen = false;
             return;
         }
+        if (clickSkin(mouseX, mouseY)) return;
         int i = buttonAt(mouseX, mouseY);
         if (i < 0) return;
         click();

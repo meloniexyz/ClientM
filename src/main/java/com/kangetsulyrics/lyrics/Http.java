@@ -35,6 +35,10 @@ public final class Http {
    }
 
    public static Http.Response request(String var0, String var1, Map<String, String> var2, String var3, int var4) throws IOException {
+      return send(var0, var1, var2, var3 == null ? null : var3.getBytes(StandardCharsets.UTF_8), var4);
+   }
+
+   public static Http.Response send(String var0, String var1, Map<String, String> var2, byte[] var12, int var4) throws IOException {
       HttpURLConnection var5 = (HttpURLConnection)new URL(var1).openConnection();
       if (var5 instanceof HttpsURLConnection) {
          SSLSocketFactory var6 = sockets();
@@ -54,9 +58,8 @@ public final class Http {
          }
       }
 
-      if (var3 != null) {
+      if (var12 != null) {
          var5.setDoOutput(true);
-         byte[] var12 = var3.getBytes(StandardCharsets.UTF_8);
          OutputStream var14 = var5.getOutputStream();
 
          try {

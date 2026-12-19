@@ -341,11 +341,12 @@ public final class NativePlayers {
 
     /**
      * Whether this player can be drawn here: a plain player model, nothing on it that only vanilla's path draws
-     * (cape, ears, a block or skull on the head, a custom armour model).
+     * (ears, a block or skull on the head, a custom armour model).
      */
     public static boolean eligible(RenderPlayer renderer, AbstractClientPlayer p) {
         if (p.isInvisible() || p.isPlayerSleeping() || p.isRiding() || p.deathTime > 0 || p.isChild()) return false;
-        if (p.func_152122_n()) return false; // has a cape
+        // A mod listening there may hide the cape, and only vanilla's path asks it.
+        if (EventGate.specialsPre && p.func_152122_n()) return false;
         if ("deadmau5".equals(p.getCommandSenderName())) return false;
         for (int slot = 0; slot < 4; slot++) {
             ItemStack stack = p.inventory.armorItemInSlot(3 - slot);
@@ -389,6 +390,16 @@ public final class NativePlayers {
             addPart(skin, part, partMats[i], 1, 1, 1, flash, lu, lv, 0, false);
         }
 
+        ResourceLocation cape = p.getHideCape() ? null : p.getLocationCape();
+        if (cape != null) {
+            capeMatrix(p, bodyYaw, partialTicks, capeMat);
+            ModelRenderer cloak = main.bipedCloak;
+            partMatrix(cloak, local);
+            mul(capeMat, local, cloakMat);
+            // No red flash: vanilla draws the cape without it.
+            addPart(group(cape), cloak, cloakMat, 1, 1, 1, noOverlay, lu, lv, 0, false);
+        }
+
         boolean glintShown = !GlintModule.hidden();
         float glintTime = p.ticksExisted + partialTicks;
         for (int slot = 0; slot < 4; slot++) {
@@ -413,6 +424,34 @@ public final class NativePlayers {
                 if (over != null) addPart(over, part, partMats[i], 1, 1, 1, flash, lu, lv, glintTime, enchanted);
             }
         }
+    }
+
+    private static final float[] capeMat = new float[12];
+    private static final float[] cloakMat = new float[12];
+
+    /** The cape's place behind the player and its swing, as RenderPlayer.renderEquippedItems works them out. */
+    private static void capeMatrix(AbstractClientPlayer p, float bodyYaw, float t, float[] out) {
+        double dx = p.field_71091_bM + (p.field_71094_bP - p.field_71091_bM) * t
+            - (p.prevPosX + (p.posX - p.prevPosX) * t);
+        double dy = p.field_71096_bN + (p.field_71095_bQ - p.field_71096_bN) * t
+            - (p.prevPosY + (p.posY - p.prevPosY) * t);
+        double dz = p.field_71097_bO + (p.field_71085_bR - p.field_71097_bO) * t
+            - (p.prevPosZ + (p.posZ - p.prevPosZ) * t);
+        double yaw = Math.toRadians(bodyYaw);
+        double sin = Math.sin(yaw), cos = -Math.cos(yaw);
+        float lift = Math.max(-6.0F, Math.min(32.0F, (float) dy * 10.0F));
+        float back = Math.max(0.0F, (float) (dx * sin + dz * cos) * 100.0F);
+        float side = (float) (dx * cos - dz * sin) * 100.0F;
+        float step = p.prevCameraYaw + (p.cameraYaw - p.prevCameraYaw) * t;
+        float walked = p.prevDistanceWalkedModified + (p.distanceWalkedModified - p.prevDistanceWalkedModified) * t;
+        lift += (float) Math.sin(walked * 6.0F) * 32.0F * step;
+        if (p.isSneaking()) lift += 25.0F;
+        System.arraycopy(entity, 0, out, 0, 12);
+        Affine.translate(out, 0.0F, 0.0F, 0.125F);
+        Affine.rotateX(out, 6.0F + back / 2.0F + lift);
+        Affine.rotateZ(out, side / 2.0F);
+        Affine.rotateY(out, -side / 2.0F);
+        Affine.rotateY(out, 180.0F);
     }
 
     /**

@@ -37,6 +37,8 @@
     "MixinRenderItem_GlintColor",
     "MixinRender_Nametag",
     "MixinRendererLivingEntity_HitColour",
+    "MixinAbstractClientPlayer_Looks",
+    "MixinRendererLivingEntity_OwnNametag",
     "MixinRendererLivingEntity_NametagColours",
     "MixinResourcePackRepository_Folders",
     "MixinSplashFontRenderer_Theme",

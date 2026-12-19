@@ -116,6 +116,8 @@ public class ModuleManager {
         register(new com.clientm.module.impl.CustomSkiesModule());
         register(new com.clientm.module.impl.MeClipseModule());
         // #endif
+        register(new com.clientm.module.impl.CapesModule());
+        register(new com.clientm.module.impl.NametagsModule());
         register(new com.clientm.module.impl.ServerInfoModule());
         register(new com.clientm.module.impl.HitMarkerModule());
         register(new com.clientm.module.impl.ZoomModule());
@@ -298,6 +300,7 @@ public class ModuleManager {
     @SubscribeEvent
     public void onClientTick(TickEvent.ClientTickEvent event) {
         if (event.phase != TickEvent.Phase.END) return;
+        com.clientm.render.Capes.tick();
         // #if MC189
         // #else
         com.clientm.render.ChunkSafetyNet.tick();

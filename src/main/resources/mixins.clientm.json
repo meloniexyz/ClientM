@@ -36,6 +36,8 @@
     "MixinRendererLivingEntity_NativePlayers",
     "MixinMinecraft_HitFix",
     "MixinRenderPlayer",
+    "MixinAbstractClientPlayer_Looks",
+    "MixinRendererLivingEntity_OwnNametag",
     "MixinRenderBiped",
     "MixinItemRenderer_GlintColor",
     "MixinRenderItem_GlintColor",
