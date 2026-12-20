@@ -82,6 +82,11 @@ public class NametagColoursModule extends Module {
 
     /** Who this player is to you, going by the server's name colour. Works with the module switched off too. */
     public static Relation relation(EntityPlayer player) {
+        // Servers with Lunar's plugin say who is on your team outright
+        if (com.clientm.net.ApolloTeam.isTeammate(
+            player.getGameProfile()
+                .getId()))
+            return Relation.TEAM;
         NametagColoursModule m = instance;
         char c = serverColour(player);
         if (matches(m.serverArcher, "", c)) return Relation.ARCHER;

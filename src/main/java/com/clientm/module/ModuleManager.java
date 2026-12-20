@@ -178,7 +178,10 @@ public class ModuleManager {
 
     @SubscribeEvent
     public void onRenderTick(TickEvent.RenderTickEvent event) {
-        if (event.phase != TickEvent.Phase.START) return;
+        if (event.phase == TickEvent.Phase.END) {
+            com.clientm.module.impl.TeamViewModule.frameEnd();
+            return;
+        }
         com.clientm.polyblur.PolyBlur.tick();
         com.clientm.render.NametagCache.frameStart();
         com.clientm.module.impl.FreelookModule.frame();

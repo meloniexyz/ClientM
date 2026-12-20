@@ -57,6 +57,50 @@ public final class WorldLabels {
 
     /** One line of text on a dark box, standing on the given place. size: 1 is about a nametag 8 blocks away. */
     public static void label(String text, double x, double y, double z, int rgb, float size) {
+        FontRenderer font = Minecraft.getMinecraft().fontRenderer;
+        face(x, y, z, size);
+        int w = font.getStringWidth(text), left = -w / 2;
+        Gui.drawRect(left - 2, -11, left + w + 2, 0, 0x60000000);
+        blend(); // drawRect switches it off
+        font.drawString(text, left, -9, 0xFF000000 | rgb);
+        GL11.glPopMatrix();
+    }
+
+    /**
+     * A pointer facing down onto the given place, the same size at any distance: over a {@link #label} of labelSize
+     * standing there when overLabel, else right on the place. size: 1 is a bit wider than a letter of that label at 1.
+     */
+    public static void pointer(double x, double y, double z, int rgb, float labelSize, float size, boolean overLabel) {
+        face(x, y, z, labelSize);
+        GL11.glTranslatef(0F, overLabel ? -13F : -1F, 0F);
+        GL11.glScalef(size / labelSize, size / labelSize, 1F);
+        GL11.glDisable(GL11.GL_TEXTURE_2D);
+        blend();
+        Tessellator t = Tessellator.instance;
+        // A dark edge first, so it stands out on the sky and on grass alike
+        arrowhead(t, 0x000000, 110, 1.35F);
+        arrowhead(t, rgb, 235, 1F);
+        GL11.glEnable(GL11.GL_TEXTURE_2D);
+        GL11.glPopMatrix();
+    }
+
+    /** Point at the bottom, at 0, 0; k grows it around its middle. */
+    private static void arrowhead(Tessellator t, int rgb, int alpha, float k) {
+        float mid = -5F;
+        t.startDrawingQuads();
+        t.setColorRGBA_I(rgb, alpha);
+        t.addVertex(0, mid + 5F * k, 0);
+        t.addVertex(6F * k, mid - 5F * k, 0);
+        t.addVertex(0, mid - 2F * k, 0);
+        t.addVertex(-6F * k, mid - 5F * k, 0);
+        t.draw();
+    }
+
+    /**
+     * Pushes a matrix in which the given place is at 0, 0, turned to the camera, y going down, a unit about a pixel of
+     * a nametag 8 blocks away times size. The caller pops it.
+     */
+    private static void face(double x, double y, double z, float size) {
         double dx = x - eyeX, dy = y - eyeY, dz = z - eyeZ;
         double dist = Math.sqrt(dx * dx + dy * dy + dz * dz);
         if (dist > NEAR) {
@@ -68,7 +112,6 @@ public final class WorldLabels {
         }
         float scale = (float) Math.max(dist, 6) * 0.0033F * size;
         RenderManager rm = RenderManager.instance;
-        FontRenderer font = Minecraft.getMinecraft().fontRenderer;
         GL11.glPushMatrix();
         GL11.glTranslatef((float) dx, (float) (dy + eyeUp), (float) dz);
         GL11.glRotatef(-rm.playerViewY, 0F, 1F, 0F);
@@ -76,11 +119,6 @@ public final class WorldLabels {
         boolean front = Minecraft.getMinecraft().gameSettings.thirdPersonView == 2;
         GL11.glRotatef(front ? -rm.playerViewX : rm.playerViewX, 1F, 0F, 0F);
         GL11.glScalef(-scale, -scale, scale);
-        int w = font.getStringWidth(text), left = -w / 2;
-        Gui.drawRect(left - 2, -11, left + w + 2, 0, 0x60000000);
-        blend(); // drawRect switches it off
-        font.drawString(text, left, -9, 0xFF000000 | rgb);
-        GL11.glPopMatrix();
     }
 
     /** A beam of light from the bottom to the top of the world. */

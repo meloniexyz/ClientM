@@ -1,52 +1,85 @@
 package com.clientm.module.impl;
 
-import java.util.ArrayList;
-import java.util.List;
+import java.util.Iterator;
+import java.util.LinkedHashMap;
+import java.util.Map;
+import java.util.UUID;
 
+import net.minecraft.client.Minecraft;
 import net.minecraft.client.gui.ScaledResolution;
 import net.minecraft.client.renderer.OpenGlHelper;
 import net.minecraft.client.renderer.Tessellator;
 import net.minecraft.client.renderer.entity.RenderManager;
 import net.minecraft.entity.player.EntityPlayer;
 import net.minecraft.util.MathHelper;
+import net.minecraft.world.World;
 
 import org.lwjgl.opengl.GL11;
 
 import com.clientm.module.Category;
 import com.clientm.module.Module;
+import com.clientm.net.ApolloTeam;
 import com.clientm.render.WorldLabels;
 import com.clientm.setting.BoolSetting;
 import com.clientm.setting.InfoSetting;
 import com.clientm.setting.IntSetting;
 
 /**
- * Team View: your teammates' names, health and distance through walls, and arrows round the crosshair for those you are
- * not facing. Only players whose name the server colours as your teammate are ever shown (see
- * {@link NametagColoursModule#relation}), and only while the server sends them, which it does for players nearby.
+ * Team View: your teammates' names, health and distance through walls, a pointer over their heads and arrows round the
+ * crosshair. Only players whose name the server colours as your teammate are ever shown (see
+ * {@link NametagColoursModule#relation}), and only while the server sends them, which it does for players nearby. A
+ * teammate who goes out of that range keeps a fainter arrow to where they were last seen, for {@link #REMEMBER} ms. On
+ * servers with Lunar Client's plugin, the server's team list gives the places of the far ones too (see
+ * {@link ApolloTeam}).
  */
 public class TeamViewModule extends Module {
 
+    private static final long REMEMBER = 60_000;
+
     private static final class Mate {
 
+        /** Null when the server does not send this player to you (too far away). */
         EntityPlayer player;
-        String label;
+        /** True when the place comes from the server's team list (Lunar's plugin), not from the player in view. */
+        boolean remote;
+        /** The place a tick ago and now; for the far ones, the places in the server's team list. */
+        double px, py, pz, x, y, z;
+        long seen;
+        String label = "";
+
+        boolean live() {
+            return player != null || remote;
+        }
     }
 
     private static TeamViewModule instance;
+    /** Whether the arrows were drawn with the crosshair this frame. */
+    private static boolean arrowsDrawn;
 
+    private final BoolSetting labels = add(new BoolSetting("labels", "Labels above teammates", true));
     private final BoolSetting health = add(new BoolSetting("health", "Show health", true));
     private final BoolSetting distance = add(new BoolSetting("distance", "Show distance", true));
-    private final BoolSetting arrows = add(new BoolSetting("arrows", "Arrows to teammates behind you", true));
-    private final IntSetting size = add(new IntSetting("size", "Size %", 100, 50, 200));
+    private final IntSetting size = add(new IntSetting("size", "Label size %", 100, 50, 200));
+    private final BoolSetting pointer = add(new BoolSetting("pointer", "Pointer above teammates", true));
+    private final IntSetting pointerSize = add(new IntSetting("pointersize", "Pointer size %", 100, 50, 300));
+    private final BoolSetting arrows = add(new BoolSetting("arrows", "Arrows round the crosshair", true));
+    private final IntSetting arrowSize = add(new IntSetting("arrowsize", "Arrow size %", 100, 50, 300));
 
-    /** Worked out once a tick, drawn every frame. */
-    private final List<Mate> mates = new ArrayList<>();
+    /** By player id, so a teammate going out of range and back is the same entry. Updated once a tick. */
+    private final Map<UUID, Mate> mates = new LinkedHashMap<>();
+    private World world;
+    private int inView;
 
     public TeamViewModule() {
         super("teamview", "Team View", Category.HCF, false);
         instance = this;
-        add(new InfoSetting("shown", "Teammates in view", () -> Integer.toString(mates.size())));
-        add(new InfoSetting("how", "Who is a teammate", () -> "Set in Nametag Colours"));
+        add(new InfoSetting("shown", "Teammates shown", () -> Integer.toString(inView)));
+        add(
+            new InfoSetting(
+                "lunar",
+                "Team positions from server",
+                () -> ApolloTeam.active() ? "Yes, at any distance" : "No, only nearby players"));
+        add(new InfoSetting("how", "Who is a teammate", () -> "Server, or set in Nametag Colours"));
     }
 
     @Override
@@ -57,19 +90,38 @@ public class TeamViewModule extends Module {
     @Override
     public void onDisable() {
         mates.clear();
+        inView = 0;
     }
 
     @Override
     public void onTick() {
-        mates.clear();
+        if (world != mc.theWorld) {
+            // Another server or dimension: the places teammates were last seen mean nothing here
+            mates.clear();
+            world = mc.theWorld;
+        }
+        long now = Minecraft.getSystemTime();
+        for (Mate m : mates.values()) {
+            m.player = null;
+            m.remote = false;
+        }
+        inView = 0;
         for (Object o : mc.theWorld.playerEntities) {
             EntityPlayer p = (EntityPlayer) o;
             if (p == mc.thePlayer || p.isDead || NametagColoursModule.relation(p) != NametagColoursModule.Relation.TEAM)
                 continue;
+            String name = p.getCommandSenderName();
+            Mate m = mate(id(p));
+            m.player = p;
+            m.x = p.posX;
+            m.y = p.posY;
+            m.z = p.posZ;
+            m.seen = now;
+            inView++;
             float d = mc.thePlayer.getDistanceToEntity(p);
             // Where the ordinary nametag is in plain sight above their head, the name is not written twice
             boolean named = d < (p.isSneaking() ? 32 : 64) && !p.isInvisible() && mc.thePlayer.canEntityBeSeen(p);
-            StringBuilder s = new StringBuilder(named ? "" : p.getCommandSenderName());
+            StringBuilder s = new StringBuilder(named ? "" : name);
             if (health.value) {
                 float hp = p.getHealth();
                 s.append(hp > 13 ? " \u00a7a" : hp > 7 ? " \u00a7e" : " \u00a7c")
@@ -79,29 +131,88 @@ public class TeamViewModule extends Module {
             if (distance.value) s.append(" \u00a77")
                 .append((int) d)
                 .append('m');
-            Mate m = new Mate();
-            m.player = p;
             m.label = s.toString()
                 .trim();
-            mates.add(m);
         }
+        // Lunar's plugin: the rest of the team, wherever they are in this world
+        boolean lunar = ApolloTeam.active();
+        if (lunar) for (ApolloTeam.Member t : ApolloTeam.members()
+            .values()) {
+                if (t.at == null || t.id.equals(id(mc.thePlayer))) continue;
+                Mate m = mate(t.id);
+                if (m.player != null) continue;
+                boolean jump = !m.remote && now - m.seen > 1000;
+                m.remote = true;
+                m.px = m.x;
+                m.py = m.y;
+                m.pz = m.z;
+                m.x = t.at[0];
+                m.y = t.at[1];
+                m.z = t.at[2];
+                if (jump) {
+                    m.px = m.x;
+                    m.py = m.y;
+                    m.pz = m.z;
+                }
+                m.seen = now;
+                inView++;
+                double dx = m.x - mc.thePlayer.posX, dy = m.y - mc.thePlayer.posY, dz = m.z - mc.thePlayer.posZ;
+                StringBuilder s = new StringBuilder(t.name != null ? t.name : "Teammate");
+                if (distance.value) s.append(" \u00a77")
+                    .append((int) Math.sqrt(dx * dx + dy * dy + dz * dz))
+                    .append('m');
+                m.label = s.toString();
+            }
+        for (Iterator<Map.Entry<UUID, Mate>> it = mates.entrySet()
+            .iterator(); it.hasNext();) {
+            Map.Entry<UUID, Mate> e = it.next();
+            Mate m = e.getValue();
+            if (m.live()) continue;
+            // Out of the server's team list: left the team or logged out, so no last place is kept
+            boolean gone = lunar && !ApolloTeam.members()
+                .containsKey(e.getKey());
+            if (gone || now - m.seen > REMEMBER) it.remove();
+        }
+    }
+
+    private Mate mate(UUID id) {
+        Mate m = mates.get(id);
+        if (m == null) mates.put(id, m = new Mate());
+        return m;
+    }
+
+    private static UUID id(EntityPlayer p) {
+        UUID id = p.getGameProfile()
+            .getId();
+        return id != null ? id
+            : UUID.nameUUIDFromBytes(
+                p.getCommandSenderName()
+                    .getBytes());
     }
 
     /** At the end of the world's drawing, every frame. */
     public static void drawWorld(float partialTicks) {
         TeamViewModule m = instance;
-        if (m == null || !m.enabled || m.mates.isEmpty()) return;
+        if (m == null || !m.enabled || m.inView == 0 || !m.labels.value && !m.pointer.value) return;
         WorldLabels.begin();
-        for (Mate mate : m.mates) {
+        float labelSize = m.size.value / 100F;
+        for (Mate mate : m.mates.values()) {
+            double x, y, z;
             EntityPlayer p = mate.player;
-            if (p.isDead || p.worldObj != mc.theWorld || mate.label.isEmpty()) continue;
-            WorldLabels.label(
-                mate.label,
-                between(p.lastTickPosX, p.posX, partialTicks),
-                between(p.lastTickPosY, p.posY, partialTicks) + p.height + 0.8,
-                between(p.lastTickPosZ, p.posZ, partialTicks),
-                NametagColoursModule.teamColour(),
-                m.size.value / 100F);
+            if (p != null) {
+                if (p.isDead || p.worldObj != mc.theWorld) continue;
+                x = between(p.lastTickPosX, p.posX, partialTicks);
+                y = between(p.lastTickPosY, p.posY, partialTicks) + p.height + 0.8;
+                z = between(p.lastTickPosZ, p.posZ, partialTicks);
+            } else if (mate.remote) {
+                x = between(mate.px, mate.x, partialTicks);
+                y = between(mate.py, mate.y, partialTicks) + 1.8 + 0.8;
+                z = between(mate.pz, mate.z, partialTicks);
+            } else continue;
+            boolean label = m.labels.value && !mate.label.isEmpty();
+            if (label) WorldLabels.label(mate.label, x, y, z, NametagColoursModule.teamColour(), labelSize);
+            if (m.pointer.value) WorldLabels
+                .pointer(x, y, z, NametagColoursModule.teamColour(), labelSize, m.pointerSize.value / 100F, label);
         }
         WorldLabels.end();
     }
@@ -110,34 +221,57 @@ public class TeamViewModule extends Module {
         return last + (now - last) * partialTicks;
     }
 
-    /** Round the crosshair, every frame. */
+    /** Round the crosshair, every frame. Teammates in front get an arrow too, pointing up. */
     public static void drawArrows(ScaledResolution res) {
+        arrowsDrawn = true;
         TeamViewModule m = instance;
-        if (m == null || !m.enabled || !m.arrows.value || m.mates.isEmpty()) return;
+        if (m == null || !m.enabled || !m.arrows.value || m.mates.isEmpty() || mc.thePlayer == null) return;
+        float k = m.arrowSize.value / 100F;
         GL11.glDisable(GL11.GL_TEXTURE_2D);
         GL11.glEnable(GL11.GL_BLEND);
         OpenGlHelper.glBlendFunc(770, 771, 1, 0);
-        for (Mate mate : m.mates) {
-            EntityPlayer p = mate.player;
-            if (p.isDead || p.worldObj != mc.theWorld) continue;
-            double yaw = Math.toDegrees(Math.atan2(p.posZ - mc.thePlayer.posZ, p.posX - mc.thePlayer.posX)) - 90;
+        for (Mate mate : m.mates.values()) {
+            double x = mate.x, z = mate.z;
+            if (mate.player != null) {
+                x = mate.player.posX;
+                z = mate.player.posZ;
+            }
+            double yaw = Math.toDegrees(Math.atan2(z - mc.thePlayer.posZ, x - mc.thePlayer.posX)) - 90;
             float turn = MathHelper.wrapAngleTo180_float((float) yaw - RenderManager.instance.playerViewY);
-            if (Math.abs(turn) < 45) continue;
             GL11.glPushMatrix();
             GL11.glTranslatef(res.getScaledWidth() / 2F, res.getScaledHeight() / 2F, 0F);
             GL11.glRotatef(turn, 0F, 0F, 1F);
+            // Bigger arrows sit further out, so they never cover the crosshair
+            GL11.glTranslatef(0F, -31F - 4F * k, 0F);
+            GL11.glScalef(k, k, 1F);
             Tessellator t = Tessellator.instance;
             t.startDrawingQuads();
-            t.setColorRGBA_I(NametagColoursModule.teamColour(), 220);
-            t.addVertex(0, -44, 0);
-            t.addVertex(-5, -35, 0);
-            t.addVertex(0, -37, 0);
-            t.addVertex(5, -35, 0);
+            // Out of range: fainter, pointing at where they were last seen
+            t.setColorRGBA_I(NametagColoursModule.teamColour(), mate.live() ? 220 : 90);
+            t.addVertex(0, -9, 0);
+            t.addVertex(-5, 0, 0);
+            t.addVertex(0, -2, 0);
+            t.addVertex(5, 0, 0);
             t.draw();
             GL11.glPopMatrix();
         }
         GL11.glDisable(GL11.GL_BLEND);
         GL11.glEnable(GL11.GL_TEXTURE_2D);
         GL11.glColor4f(1F, 1F, 1F, 1F);
+    }
+
+    /**
+     * When a frame ends. The game skips the crosshair in some views (with the debug screen open on 1.8.9, for one), and
+     * the arrows with it; those frames get them here instead.
+     */
+    public static void frameEnd() {
+        boolean drawn = arrowsDrawn;
+        arrowsDrawn = false;
+        TeamViewModule m = instance;
+        if (drawn || m == null || !m.enabled || !m.arrows.value || m.mates.isEmpty()) return;
+        if (mc.theWorld == null || mc.thePlayer == null || mc.currentScreen != null || mc.gameSettings.hideGUI) return;
+        mc.entityRenderer.setupOverlayRendering();
+        drawArrows(new ScaledResolution(mc, mc.displayWidth, mc.displayHeight));
+        arrowsDrawn = false;
     }
 }

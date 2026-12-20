@@ -38,6 +38,7 @@ public class ClientM {
     public void init(FMLInitializationEvent event) {
         if (event.getSide() != Side.CLIENT) return;
         modules.init();
+        com.clientm.net.ApolloTeam.init();
         net.minecraftforge.common.MinecraftForge.EVENT_BUS.register(new com.clientm.gui.ClientMainMenu.Hook());
         // #if MC189
         // $$ com.clientm.compat.ZinkCheck.run(net.minecraft.client.Minecraft.getMinecraft().mcDataDir);
@@ -48,6 +49,11 @@ public class ClientM {
             cpw.mods.fml.common.FMLCommonHandler.instance()
                 .bus()
                 .register(new com.clientm.debug.ScreenshotTour());
+        }
+        if (com.clientm.debug.TeamTest.requested()) {
+            cpw.mods.fml.common.FMLCommonHandler.instance()
+                .bus()
+                .register(new com.clientm.debug.TeamTest());
         }
         // #endif
         LOG.info(
