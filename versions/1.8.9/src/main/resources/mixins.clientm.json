@@ -28,6 +28,7 @@
     "MixinGuiSlot_Theme",
     "MixinGuiScreenResourcePacks_Folders",
     "MixinGui_TexturedRect",
+    "MixinInventoryEffectRenderer_Centred",
     "MixinItemStack_Glint",
     "MixinLayerArmorBase_GlintColor",
     "MixinMinecraft_Session",
