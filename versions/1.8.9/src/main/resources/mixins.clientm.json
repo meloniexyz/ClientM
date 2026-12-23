@@ -30,6 +30,7 @@
     "MixinGui_TexturedRect",
     "MixinItemStack_Glint",
     "MixinLayerArmorBase_GlintColor",
+    "MixinMinecraft_HitDelay",
     "MixinMinecraft_Session",
     "MixinNetHandlerPlayClient_ServerInfo",
     "MixinPlayerControllerMP_HitMarker",

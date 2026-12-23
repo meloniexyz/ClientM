@@ -91,6 +91,7 @@ public class ModuleManager {
         // $$ register(new TexturedBackgroundsModule());
         // $$ register(new ClearGlassModule());
         // $$ register(new CentredInventoryModule());
+        // $$ register(new com.clientm.module.impl.HitDelayModule());
         // $$ // Nametag Cache is left out: its baked name images come out blank on 1.8.9 (to be fixed).
         // $$ register(new LightCacheModule());
         // $$ register(new FastParticlesModule());
