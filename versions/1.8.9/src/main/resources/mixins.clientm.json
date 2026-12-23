@@ -45,7 +45,15 @@
     "MixinSplashProgressThread_Theme",
     "MixinSplashProgress_Theme",
     "MixinTextureAtlasSprite_ClearGlass",
-    "MixinWorld_ParticleCollision"
+    "MixinWorld_ParticleCollision",
+    "MixinEntityRenderer_OldAnimations",
+    "MixinItemRenderer_OldAnimations",
+    "MixinLayerArmorBase_OldAnimations",
+    "MixinLayerHeldItem_OldAnimations",
+    "MixinMinecraft_OldAnimations",
+    "MixinModelBiped_OldAnimations",
+    "MixinRenderFish_OldAnimations",
+    "MixinRenderItem_OldAnimations"
   ],
   "server": []
 }
