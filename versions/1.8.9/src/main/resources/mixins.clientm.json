@@ -13,6 +13,8 @@
     "MixinBlockRendererDispatcher_HideFoliage",
     "MixinEntityCrit2FX_NoClip",
     "MixinEntityRenderer",
+    "MixinKeyBinding_Hotkeys",
+    "MixinMinecraft_Hotkeys",
     "MixinKeyBinding_NullMove",
     "MixinMovementInput_NullMove",
     "MixinEntity_Freelook",
