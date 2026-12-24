@@ -128,6 +128,11 @@ public class SmokeTest {
                 EffectsTest.start();
                 return;
             }
+            if ("animations".equals(System.getenv("CLIENTM_TOUR"))) {
+                t = 1000; // the animations test takes over, and quits
+                AnimationsTest.start();
+                return;
+            }
             shot("clientm-smoke.png");
             mc.gameSettings.thirdPersonView = 2;
         } else if (t == 150) {

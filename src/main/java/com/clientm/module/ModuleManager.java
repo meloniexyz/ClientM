@@ -94,6 +94,7 @@ public class ModuleManager {
         // $$ // Nametag Cache is left out: its baked name images come out blank on 1.8.9 (to be fixed).
         // $$ register(new LightCacheModule());
         // $$ register(new FastParticlesModule());
+        // $$ register(new com.clientm.module.impl.OldAnimationsModule());
         // #else
         // Angelica, lwjgl3ify and 1.7-only modules; 1.8.9 leaves these out.
         register(new com.clientm.module.impl.HudCachingModule());
