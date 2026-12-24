@@ -1,5 +1,6 @@
 package com.clientm.mixins;
 
+import net.minecraft.client.entity.EntityPlayerSP;
 import net.minecraft.entity.Entity;
 import net.minecraft.entity.EntityLivingBase;
 import net.minecraft.util.Vec3;
@@ -10,9 +11,9 @@ import org.spongepowered.asm.mixin.injection.At;
 import org.spongepowered.asm.mixin.injection.Inject;
 import org.spongepowered.asm.mixin.injection.callback.CallbackInfoReturnable;
 
-import com.clientm.module.impl.AimDelayModule;
+import com.clientm.module.impl.HitFixModule;
 
-/** No Aim Delay: your own look direction comes from rotationYaw (Entity's version), not rotationYawHead. */
+/** Hit Fix v3: your own look direction comes from rotationYaw (Entity's version), not rotationYawHead. */
 @Mixin(EntityLivingBase.class)
 public abstract class MixinEntityLivingBase_AimDelay extends Entity {
 
@@ -22,6 +23,6 @@ public abstract class MixinEntityLivingBase_AimDelay extends Entity {
 
     @Inject(method = "getLook", at = @At("HEAD"), cancellable = true)
     private void clientm$currentLook(float partialTicks, CallbackInfoReturnable<Vec3> cir) {
-        if (AimDelayModule.appliesTo(this)) cir.setReturnValue(super.getLook(partialTicks));
+        if ((Object) this instanceof EntityPlayerSP && HitFixModule.currentAim()) cir.setReturnValue(super.getLook(partialTicks));
     }
 }

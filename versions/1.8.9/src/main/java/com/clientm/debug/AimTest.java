@@ -9,11 +9,12 @@ import net.minecraftforge.fml.common.gameevent.TickEvent;
 
 import com.clientm.ClientM;
 import com.clientm.module.Module;
-import com.clientm.module.impl.AimDelayModule;
+import com.clientm.setting.BoolSetting;
+import com.clientm.setting.Setting;
 
 /**
  * Debug only: CLIENTM_TOUR=aim with the smoke test. Turns between two ticks, clicks, and counts the attacks the
- * server receives: ten times onto the zombie (each should hit) and ten times off it (none should), with No Aim Delay
+ * server receives: ten times onto the zombie (each should hit) and ten times off it (none should), with Hit Fix v3
  * off and on. Logs PASS or FAIL, then quits.
  */
 public class AimTest {
@@ -60,7 +61,7 @@ public class AimTest {
                 return;
             }
             for (Module m : ClientM.modules.all()) {
-                if (m instanceof AimDelayModule) m.enabled = round >= 2;
+                for (Setting s : m.settings) if (s.id.equals("aimdelay")) ((BoolSetting) s).value = round >= 2;
             }
         }
         if (round > 3) return;
