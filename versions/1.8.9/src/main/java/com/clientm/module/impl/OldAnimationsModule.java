@@ -3,6 +3,7 @@ package com.clientm.module.impl;
 import net.minecraft.block.material.Material;
 import net.minecraft.client.entity.EntityPlayerSP;
 import net.minecraft.entity.Entity;
+import net.minecraft.entity.EntityLivingBase;
 import net.minecraft.potion.Potion;
 import net.minecraft.util.MovingObjectPosition;
 
@@ -30,6 +31,7 @@ public class OldAnimationsModule extends Module {
     private final BoolSetting missSwing = add(new BoolSetting("missSwing", "Swing on every click after a miss", true));
     private final BoolSetting itemSwitch = add(new BoolSetting("itemSwitch", "Item switch animation", true));
     private final BoolSetting sneak = add(new BoolSetting("sneak", "Smooth sneaking camera", true));
+    private final BoolSetting hurtTilt = add(new BoolSetting("hurtTilt", "Hurt camera tilt", true));
     private final BoolSetting redArmour = add(new BoolSetting("redArmour", "Armour flashes on hit", true));
 
     private float drop, prevDrop;
@@ -67,6 +69,19 @@ public class OldAnimationsModule extends Module {
         }
         float standing = viewer.isSneaking() ? vanilla + SNEAK_DROP : vanilla;
         return standing - (m.prevDrop + (m.drop - m.prevDrop) * partialTicks);
+    }
+
+    /**
+     * The moment within the tick that the hurt tilt is drawn for. The tilt's formula is the same in both versions, but
+     * 1.7 handles a hit in the tick that also counts the hurt timer down for the first time, so its first frame is
+     * already at 9 of 10 and the camera snaps over. 1.8 handles it between two ticks and shows 10 to 9 first, which
+     * eases in. A timer that was not counted down yet is drawn as 9 here, until the next tick goes on from there.
+     */
+    public static float hurtTiltTicks(Entity viewer, float partialTicks) {
+        OldAnimationsModule m = instance;
+        if (m == null || !m.enabled || !m.hurtTilt.value || !(viewer instanceof EntityLivingBase)) return partialTicks;
+        EntityLivingBase e = (EntityLivingBase) viewer;
+        return e.hurtTime > 0 && e.hurtTime == e.maxHurtTime ? 1 : partialTicks;
     }
 
     public static boolean blockHit() {

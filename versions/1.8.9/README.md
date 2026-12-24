@@ -39,7 +39,7 @@ Before compiling, the shared sources go through a small preprocessor (`preproces
 ## Only on 1.8.9
 
 - 1.7 Animations (`OldAnimationsModule`, `OldItemTransforms`, the `*_OldAnimations` mixins): block hitting, held item
-  positions, item switching, sneaking camera and armour flash as in 1.7.10. Visual only: it sends no packets, so mining
+  positions, item switching, sneaking camera, hurt tilt and armour flash as in 1.7.10. Visual only: it sends no packets, so mining
   while using an item and hits during 1.8's miss delay stay as they are in 1.8.
 
 ## Building and testing
