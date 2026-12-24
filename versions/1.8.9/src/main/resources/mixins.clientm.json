@@ -14,6 +14,8 @@
     "MixinEntityCrit2FX_NoClip",
     "MixinEntityRenderer",
     "MixinKeyBinding_Hotkeys",
+    "MixinKeyBinding_Modern",
+    "MixinMinecraft_HeldKeys",
     "MixinMinecraft_Hotkeys",
     "MixinKeyBinding_NullMove",
     "MixinMovementInput_NullMove",
