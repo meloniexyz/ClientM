@@ -98,7 +98,8 @@ public class SmokeTest {
         }
         if (mc.thePlayer == null) return;
         if (BENCH) {
-            bench(mc);
+            if ("benchfight".equals(System.getenv("CLIENTM_TOUR"))) FightBench.tick(mc);
+            else bench(mc);
             return;
         }
         // Nobody is at the keyboard: losing focus must not pause the game or the pictures show the pause menu.

@@ -4,7 +4,6 @@ import net.minecraft.client.Minecraft;
 import net.minecraft.client.renderer.entity.RenderManager;
 import net.minecraft.entity.Entity;
 import net.minecraft.entity.EntityLiving;
-import net.minecraft.entity.EntityLivingBase;
 import net.minecraft.entity.boss.IBossDisplayData;
 import net.minecraft.entity.item.EntityItem;
 import net.minecraft.entity.item.EntityXPOrb;
@@ -16,7 +15,7 @@ import com.clientm.ClientM;
 
 /**
  * Leaves out mobs, dropped items and experience orbs that are completely behind solid blocks. Angelica only leaves
- * out those in parts of the world (16 blocks across) that cannot be seen at all.
+ * out those in parts of the world (16 blocks across) that cannot be seen at all, and so does 1.8.9.
  *
  * Whether one is hidden is found out by looking along lines from the camera to points all over it, a few times a
  * second. Players are always drawn, and so is anything with a name: names show through walls. Not used with shader
@@ -51,15 +50,20 @@ public final class EntityCulling {
             || e.width > 2.5f
             || e.height > 3f) return false;
         Minecraft mc = Minecraft.getMinecraft();
-        EntityLivingBase camera = mc.renderViewEntity;
+        Entity camera = mc.renderViewEntity;
         if (camera == null || e == camera || e.worldObj != mc.theWorld) return false;
         Holder h = (Holder) e;
         long now = System.nanoTime();
         if (now - h.clientm$nextLook() >= 0) {
             boolean hidden = mc.gameSettings.thirdPersonView == 0 && camera.riddenByEntity != e
                 && camera.ridingEntity != e
+                // #if MC189
+                // $$ && !(e instanceof EntityLiving && e.hasCustomName())
+                // $$ && !OptiFine.shaders()
+                // #else
                 && !(e instanceof EntityLiving && ((EntityLiving) e).hasCustomNameTag())
                 && !GlFastFrame.shaderPack()
+                // #endif
                 && blocked(e);
             h.clientm$look(now + (hidden ? HIDDEN_FOR : SEEN_FOR), hidden);
         }
@@ -79,8 +83,13 @@ public final class EntityCulling {
         // Where the world is drawn from; in first person, the eye.
         double ex = RenderManager.instance.viewerPosX, ey = RenderManager.instance.viewerPosY,
             ez = RenderManager.instance.viewerPosZ;
-        EntityLivingBase camera = Minecraft.getMinecraft().renderViewEntity;
-        ey += 1.62 - camera.yOffset; // as EntityRenderer.orientCamera places it
+        Entity camera = Minecraft.getMinecraft().renderViewEntity;
+        // As EntityRenderer.orientCamera places it.
+        // #if MC189
+        // $$ ey += camera.getEyeHeight();
+        // #else
+        ey += 1.62 - camera.yOffset;
+        // #endif
         AxisAlignedBB b = e.boundingBox;
         // Models stick out of their boxes, and it may move before the next look.
         double grow = 0.4;
@@ -122,8 +131,12 @@ public final class EntityCulling {
                 z += sz;
                 nextZ += stepZ;
             }
+            // #if MC189
+            // $$ if (world.getChunkFromChunkCoords(x >> 4, z >> 4).getBlock(x, y, z).isOpaqueCube()) return false;
+            // #else
             if (world.getBlock(x, y, z)
                 .isOpaqueCube()) return false;
+            // #endif
         }
         return true;
     }
