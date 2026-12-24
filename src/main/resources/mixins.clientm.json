@@ -82,6 +82,7 @@
     "MixinGuiOptionSlider_Theme",
     "MixinGuiScreen_Theme",
     "MixinGuiSlot_Theme",
+    "MixinInventoryEffectRenderer_Centred",
     "MixinWorld_ParticleCollision",
     "MixinGlStreamingRing_BatchSync",
     "MixinParticleInstancer_StateEpoch",
