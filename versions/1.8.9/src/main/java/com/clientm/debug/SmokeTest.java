@@ -133,6 +133,11 @@ public class SmokeTest {
                 AnimationsTest.start();
                 return;
             }
+            if ("aim".equals(System.getenv("CLIENTM_TOUR"))) {
+                t = 1000; // the aim test takes over, and quits
+                AimTest.start();
+                return;
+            }
             shot("clientm-smoke.png");
             mc.gameSettings.thirdPersonView = 2;
         } else if (t == 150) {

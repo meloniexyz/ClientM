@@ -41,6 +41,9 @@ Before compiling, the shared sources go through a small preprocessor (`preproces
 - 1.7 Animations (`OldAnimationsModule`, `OldItemTransforms`, the `*_OldAnimations` mixins): block hitting, held item
   positions, item switching, sneaking camera, hurt tilt and armour flash as in 1.7.10. Visual only: it sends no packets, so mining
   while using an item and hits during 1.8's miss delay stay as they are in 1.8.
+- No Hit Delay (`HitDelayModule`): a missed click no longer blocks the next ones for up to 10 ticks.
+- No Aim Delay (`AimDelayModule`): clicks are checked against where you look now. 1.8 used the head's yaw from the last
+  tick for left and right; 1.7 has no such delay.
 
 ## Building and testing
 
@@ -54,4 +57,6 @@ CLIENTM_TOUR=effects ./gradlew runClient -Pclientm.smoke
                                        # pass/fail report in the log (1.7.10: CLIENTM_TOUR=effects, runClient25)
 CLIENTM_TOUR=animations ./gradlew runClient -Pclientm.smoke
                                        # 1.7 Animations: held items and poses, each with the module off and on
+CLIENTM_TOUR=aim ./gradlew runClient -Pclientm.smoke
+                                       # No Aim Delay: turns and clicks between ticks, counts the hits the server gets
 ```

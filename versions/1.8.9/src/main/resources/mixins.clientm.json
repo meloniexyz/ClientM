@@ -18,6 +18,7 @@
     "MixinKeyBinding_NullMove",
     "MixinMovementInput_NullMove",
     "MixinEntity_Freelook",
+    "MixinEntityLivingBase_AimDelay",
     "MixinEntityRenderer_Freelook",
     "MixinActiveRenderInfo_Freelook",
     "MixinRenderManager_Freelook",
