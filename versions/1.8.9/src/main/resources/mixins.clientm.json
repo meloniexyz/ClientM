@@ -17,6 +17,8 @@
     "MixinKeyBinding_Modern",
     "MixinMinecraft_HeldKeys",
     "MixinMinecraft_Hotkeys",
+    "MixinMinecraft_Clicks",
+    "MixinMouseHelper_RawMouse",
     "MixinKeyBinding_NullMove",
     "MixinMovementInput_NullMove",
     "MixinEntity_Freelook",

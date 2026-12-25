@@ -7,7 +7,9 @@ import net.minecraft.client.settings.KeyBinding;
 import org.lwjgl.input.Keyboard;
 import org.lwjgl.input.Mouse;
 
-/** Feeds {@link HotkeyOrder} from the game's key bindings. Called by the mixins into KeyBinding and Minecraft. */
+import com.clientm.module.impl.HitFixModule;
+
+/** Hit Fix v4. Feeds {@link HotkeyOrder} from the game's key bindings. Called by the mixins into KeyBinding and Minecraft. */
 public final class Hotkeys {
 
     private static final HotkeyOrder ORDER = new HotkeyOrder();
@@ -31,6 +33,10 @@ public final class Hotkeys {
     /** Stands in for key.isPressed() in the game tick. */
     public static boolean isPressed(KeyBinding key) {
         Minecraft mc = Minecraft.getMinecraft();
+        if (!HitFixModule.pressOrder()) {
+            ORDER.clear();
+            return key.isPressed();
+        }
         for (int kind = 0; kind <= HotkeyOrder.USE; kind++) {
             if (binding(mc.gameSettings, kind) != key) continue;
             // The tick asks for hotbar key 1 first, after it has read all input.

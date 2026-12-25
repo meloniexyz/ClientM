@@ -69,6 +69,7 @@ val notShared = listOf(
     "com/clientm/debug/ScreenshotTour.java",  // 1.7.10 screenshot tour / benchmark tool
     "com/clientm/debug/TeamTest.java",        // 1.7.10 pretend teammates for trying Team View
     // 1.7-only fixes and switches for Angelica, lwjgl3ify and MCPatcher, none of which exist on 1.8.9:
+    "com/clientm/input/FloatMouse.java",
     "com/clientm/module/impl/HudCachingModule.java",
     "com/clientm/module/impl/LazyChunksModule.java",
     "com/clientm/module/impl/ChunkLoadingModule.java",

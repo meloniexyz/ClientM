@@ -34,6 +34,9 @@ import com.google.gson.JsonObject;
  * <li>v3 (1.8.9): 1.8 finds what you are aiming at with the head's yaw, which follows the mouse once per game tick, so
  * clicks were checked against where you looked up to 50 ms earlier, left to right only. See
  * MixinEntityLivingBase_AimDelay.</li>
+ * <li>v4: see HotkeyOrder.</li>
+ * <li>v5: see FreshAim.</li>
+ * <li>v6: see MixinMinecraft_Clicks.</li>
  * </ul>
  */
 public class HitFixModule extends Module {
@@ -82,6 +85,26 @@ public class HitFixModule extends Module {
         "Hits land where your crosshair is right now",
         "1.8 checks a click against where you looked left or right up to 50 ms ago, so a quick flick onto someone could "
             + "miss. With this on, it uses where you aim right now, as in 1.7. Reach and hitboxes stay the same.");
+    private final BoolSetting pressOrder = version(
+        "pressorder",
+        true,
+        "Fast slot keys and clicks use the right item",
+        "If you press a slot key and click within the same 50 ms, the game can hit with the wrong item or pick the wrong "
+            + "slot. With this on, keys and clicks count in the order you pressed them. A slot key pressed after a "
+            + "click waits for the next tick, so servers see normal play.");
+    private final BoolSetting freshAim = version(
+        "freshaim",
+        true,
+        "Clicks use your very latest mouse movement",
+        "The game checks a click with the aim of the last frame it drew. With this on, it reads the mouse once more just "
+            + "before the check. That is up to one frame newer: about 16 ms at 60 FPS, 2 ms at 500 FPS. The smooth camera "
+            + "is left as it is.");
+    private final BoolSetting firstClick = version(
+        "firstclick",
+        true,
+        "The first click after closing a screen counts",
+        "Right after you close your inventory, a chest or the chat, the game can ignore a click for up to 50 ms. With "
+            + "this on, that click counts. The click that closes a screen still does not hit anything.");
     private final BoolSetting hurtCamera17 = add(new BoolSetting("hurtcam17", "1.7 hurt camera", false));
 
     public HitFixModule() {
@@ -97,7 +120,7 @@ public class HitFixModule extends Module {
 
     @Override
     public String description() {
-        return "Better hits: v1, v2, v3";
+        return "Better hits: v1 to v6";
     }
 
     /** The menu's rows. The width of a text and the room for one decide where the details break into lines. */
@@ -154,6 +177,21 @@ public class HitFixModule extends Module {
     /** v3: whether your own look follows the mouse right away. */
     public static boolean currentAim() {
         return instance != null && on(instance.aimDelay);
+    }
+
+    /** v4: whether slot keys and clicks count in the order they were pressed. */
+    public static boolean pressOrder() {
+        return instance != null && on(instance.pressOrder);
+    }
+
+    /** v5: whether the mouse is read again before clicks are checked. */
+    public static boolean freshAim() {
+        return instance != null && on(instance.freshAim);
+    }
+
+    /** v6: whether closing a screen lets the next click through at once. */
+    public static boolean firstClick() {
+        return instance != null && on(instance.firstClick);
     }
 
     /** Whether the hurt camera should keep its 1.7 look; see MixinEntityRenderer_HurtCam17. */
