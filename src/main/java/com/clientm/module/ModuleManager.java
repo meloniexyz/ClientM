@@ -189,6 +189,7 @@ public class ModuleManager {
         com.clientm.polyblur.PolyBlur.tick();
         com.clientm.render.NametagCache.frameStart();
         com.clientm.module.impl.FreelookModule.frame();
+        com.clientm.module.impl.ZoomModule.frame();
     }
 
     private int shaderCheck;

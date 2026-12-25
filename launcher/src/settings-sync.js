@@ -4,15 +4,23 @@
 // version's folder is brought over.
 //
 // Merged rather than copied where a version has things the other lacks:
-// - options.txt line by line, so options only one version has are kept (resource packs stay per version: 1.7 and
-//   1.8 packs are not the same format);
+// - options.txt line by line, so options only one version has are kept (some stay per version, see
+//   OPTIONS_KEPT; resource packs because 1.7 and 1.8 packs are not the same format);
 // - clientm.json mod by mod, so mods only one version has (the Vulkan and Angelica options on 1.7.10) are kept.
 const fs = require('fs');
 const fsp = fs.promises;
 const path = require('path');
 
-/** Options that stay with each version. */
-const OPTIONS_KEPT = new Set(['resourcePacks', 'incompatibleResourcePacks']);
+/**
+ * Options that stay with each version. Zoom's keys do because OptiFine, on 1.8.9 only, has a zoom key of its own:
+ * clearing ClientM's there must not clear it on 1.7.10.
+ */
+const OPTIONS_KEPT = new Set([
+  'resourcePacks',
+  'incompatibleResourcePacks',
+  'key_Zoom (ClientM)',
+  'key_Toggle Zoom (ClientM)',
+]);
 
 const FILES = [
   { file: 'options.txt', merge: mergeOptions },

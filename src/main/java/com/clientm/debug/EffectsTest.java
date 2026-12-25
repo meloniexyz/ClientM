@@ -11,6 +11,7 @@ import net.minecraft.util.ScreenShotHelper;
 import com.clientm.ClientM;
 import com.clientm.module.Module;
 import com.clientm.module.impl.FreelookModule;
+import com.clientm.module.impl.ZoomModule;
 import com.clientm.setting.BoolSetting;
 import com.clientm.setting.IntSetting;
 import com.clientm.setting.Setting;
@@ -141,7 +142,7 @@ public final class EffectsTest {
                 .contains("+8 hunger, +12.8 saturation"));
     }
 
-    private int finishing;
+    private int finishing, zoomKey;
     private float yawBefore;
 
     private void finish() {
@@ -157,6 +158,11 @@ public final class EffectsTest {
             check("freelook: the player does not turn", mc.thePlayer.rotationYaw == yawBefore);
             shot("13-freelook-turned");
             KeyBinding.setKeyBindState(FreelookModule.keyCode(), false);
+            // Zoom, held with a key picked in its settings instead of C
+            module("zoom").setEnabled(true);
+            zoomKey = key("zoom", "hold").key.getKeyCode();
+            key("zoom", "hold").bind(org.lwjgl.input.Keyboard.KEY_F14);
+            KeyBinding.setKeyBindState(org.lwjgl.input.Keyboard.KEY_F14, true);
             stageStart = System.nanoTime();
         } else if (finishing == 2) {
             finishing = 3;
@@ -166,6 +172,9 @@ public final class EffectsTest {
             check(
                 "freelook: the mouse turns the player again",
                 Math.abs(mc.thePlayer.rotationYaw - before - 90f) < 0.01f);
+            check("zoom: zoomed while the picked key is held", ZoomModule.fov(70f) < 70f);
+            KeyBinding.setKeyBindState(org.lwjgl.input.Keyboard.KEY_F14, false);
+            key("zoom", "hold").bind(zoomKey);
             press("freelook", "toggle");
             press("motionblur", "toggleKey"); // it is off
         } else if (finishing == 3) {
@@ -174,16 +183,23 @@ public final class EffectsTest {
             check("motion blur: toggle key turns it on", module("motionblur").enabled);
             module("motionblur").setEnabled(false);
             press("freelook", "toggle");
-        } else if (finishing < 4 + PAGES.length) {
-            if (finishing == 4) check("freelook: toggle key turns it off", mc.gameSettings.thirdPersonView == 0);
-            else shot((13 + finishing) + "-menu-" + PAGES[finishing - 5]);
+            check("zoom: normal view after release", ZoomModule.fov(70f) == 70f);
+            press("zoom", "toggle");
+        } else if (finishing == 4) {
+            finishing = 5;
+            check("freelook: toggle key turns it off", mc.gameSettings.thirdPersonView == 0);
+            check("zoom: toggle key zooms in", ZoomModule.fov(70f) < 70f);
+            press("zoom", "toggle");
+        } else if (finishing < 5 + PAGES.length) {
+            if (finishing == 5) check("zoom: toggle key zooms out", ZoomModule.fov(70f) == 70f);
+            else shot((12 + finishing) + "-menu-" + PAGES[finishing - 6]);
             com.clientm.gui.ClientScreen screen = new com.clientm.gui.ClientScreen();
             mc.displayGuiScreen(screen);
-            screen.showSettings(module(PAGES[finishing - 4]));
+            screen.showSettings(module(PAGES[finishing - 5]));
             finishing++;
         } else {
             stage++;
-            shot((13 + finishing) + "-menu-" + PAGES[finishing - 5]);
+            shot((12 + finishing) + "-menu-" + PAGES[finishing - 6]);
             ClientM.LOG.info("Effects test {}:\n{}", failed ? "FAILED" : "passed", report);
             mc.shutdown();
         }
@@ -191,19 +207,20 @@ public final class EffectsTest {
     }
 
     /** The settings pages that are photographed at the end. */
-    private static final String[] PAGES = { "motionblur", "freelook", "hunger" };
+    private static final String[] PAGES = { "motionblur", "freelook", "hunger", "zoom" };
 
     /** One press of a mod's key, bound to F13 for the moment (nothing is saved to the options file for long). */
     private void press(String module, String setting) {
-        for (Setting s : module(module).settings) {
-            if (!s.id.equals(setting)) continue;
-            com.clientm.setting.KeySetting k = (com.clientm.setting.KeySetting) s;
-            int before = k.key.getKeyCode();
-            k.bind(org.lwjgl.input.Keyboard.KEY_F13);
-            KeyBinding.onTick(org.lwjgl.input.Keyboard.KEY_F13);
-            k.bind(before);
-            return;
-        }
+        com.clientm.setting.KeySetting k = key(module, setting);
+        int before = k.key.getKeyCode();
+        k.bind(org.lwjgl.input.Keyboard.KEY_F13);
+        KeyBinding.onTick(org.lwjgl.input.Keyboard.KEY_F13);
+        k.bind(before);
+    }
+
+    private static com.clientm.setting.KeySetting key(String module, String setting) {
+        for (Setting s : module(module).settings)
+            if (s.id.equals(setting)) return (com.clientm.setting.KeySetting) s;
         throw new IllegalStateException("No key " + setting);
     }
 

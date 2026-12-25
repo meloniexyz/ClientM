@@ -9,7 +9,7 @@ import org.spongepowered.asm.mixin.injection.callback.CallbackInfoReturnable;
 
 import com.clientm.module.impl.ZoomModule;
 
-/** Zoom: narrows the world's field of view while the zoom key is held (the held item is drawn as usual). */
+/** Zoom: narrows the world's field of view while zoomed in (the held item is drawn as usual). */
 @Mixin(EntityRenderer.class)
 public abstract class MixinEntityRenderer_Zoom {
 
