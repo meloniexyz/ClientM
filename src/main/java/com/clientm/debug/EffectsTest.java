@@ -219,8 +219,7 @@ public final class EffectsTest {
     }
 
     private static com.clientm.setting.KeySetting key(String module, String setting) {
-        for (Setting s : module(module).settings)
-            if (s.id.equals(setting)) return (com.clientm.setting.KeySetting) s;
+        for (Setting s : module(module).settings) if (s.id.equals(setting)) return (com.clientm.setting.KeySetting) s;
         throw new IllegalStateException("No key " + setting);
     }
 

@@ -4,14 +4,7 @@ import java.util.ArrayList;
 import java.util.List;
 import java.util.function.ToIntFunction;
 
-// #if MC189
-// #else
-import net.minecraft.client.network.NetHandlerPlayClient;
-import net.minecraft.network.NetworkManager;
-
 import com.clientm.ClientM;
-import com.clientm.mixins.AccessorNetworkManager_Received;
-// #endif
 import com.clientm.module.Category;
 import com.clientm.module.Module;
 import com.clientm.setting.ActionSetting;
@@ -22,9 +15,9 @@ import com.clientm.setting.Setting;
 import com.google.gson.JsonObject;
 
 /**
- * Fixes for hits the game itself loses or shows late in PvP, as numbered versions that work together and can be switched off one by one. The numbers mean
- * the same in both games; a version the game does not need is listed as already in it. The menu shows
- * {@link #rows}: each version with one simple line and a "See details" that expands.
+ * Fixes for hits the game itself loses or shows late in PvP, as numbered versions that work together and can be
+ * switched off one by one. The numbers mean the same in both games; a version the game does not need is listed as
+ * already in it. The menu shows {@link #rows}: each version with one simple line and a "See details" that expands.
  * <ul>
  * <li>v1 (1.7.10): 1.7 handles what the server sends once per game tick (every 50 ms); 1.8 handles it on every
  * rendered frame. Every frame runs the game's own packet handling (NetworkManager.processReceivedPackets) right before
@@ -204,13 +197,13 @@ public class HitFixModule extends Module {
             if (mc.theWorld == null || mc.thePlayer == null) return;
             // A paused singleplayer game handles nothing until it is unpaused.
             if (mc.currentScreen != null && mc.isSingleplayer() && mc.currentScreen.doesGuiPauseGame()) return;
-            NetHandlerPlayClient handler = mc.getNetHandler();
+            net.minecraft.client.network.NetHandlerPlayClient handler = mc.getNetHandler();
             if (handler == null) handler = mc.thePlayer.sendQueue;
             if (handler == null) return;
-            NetworkManager network = handler.getNetworkManager();
+            net.minecraft.network.NetworkManager network = handler.getNetworkManager();
             if (network == null || !network.isChannelOpen()) return;
             // Most frames have nothing waiting; the full handling would still flush the connection every frame.
-            if (((AccessorNetworkManager_Received) network).clientm$getReceivedPackets()
+            if (((com.clientm.mixins.AccessorNetworkManager_Received) network).clientm$getReceivedPackets()
                 .isEmpty()) return;
             network.processReceivedPackets();
             if (!logged) {

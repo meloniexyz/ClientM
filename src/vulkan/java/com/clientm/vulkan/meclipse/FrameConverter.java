@@ -133,8 +133,10 @@ final class FrameConverter {
         return "#version 450\n" + "const bool GRADE = "
             + graded
             + ";\n"
-            + (c.bt601 ? "const vec3 K = vec3(0.299, 0.587, 0.114);\nconst vec2 UV = " + chroma + " / vec2(1.772, 1.402);\n"
-                : "const vec3 K = vec3(0.2126, 0.7152, 0.0722);\nconst vec2 UV = " + chroma + " / vec2(1.8556, 1.5748);\n")
+            + (c.bt601
+                ? "const vec3 K = vec3(0.299, 0.587, 0.114);\nconst vec2 UV = " + chroma + " / vec2(1.772, 1.402);\n"
+                : "const vec3 K = vec3(0.2126, 0.7152, 0.0722);\nconst vec2 UV = " + chroma
+                    + " / vec2(1.8556, 1.5748);\n")
             + (c.fullRange ? "const float Y = 1.0, Y0 = 0.0;\n" : "const float Y = 219.0 / 255.0, Y0 = 16.0 / 255.0;\n")
             + FAST;
     }
@@ -248,10 +250,8 @@ final class FrameConverter {
         VkPhysicalDeviceMemoryProperties types = VkPhysicalDeviceMemoryProperties.calloc(stack);
         vkGetPhysicalDeviceMemoryProperties(gpu, types);
         int type = 0;
-        while (type < types.memoryTypeCount()
-            && ((needs.memoryTypeBits() & 1 << type) == 0 || (types.memoryTypes(type)
-                .propertyFlags() & VK_MEMORY_PROPERTY_DEVICE_LOCAL_BIT) == 0))
-            type++;
+        while (type < types.memoryTypeCount() && ((needs.memoryTypeBits() & 1 << type) == 0 || (types.memoryTypes(type)
+            .propertyFlags() & VK_MEMORY_PROPERTY_DEVICE_LOCAL_BIT) == 0)) type++;
         check(
             vkAllocateMemory(
                 device,

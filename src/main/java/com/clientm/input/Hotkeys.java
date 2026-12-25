@@ -31,7 +31,8 @@ public final class Hotkeys {
         GameSettings settings = Minecraft.getMinecraft().gameSettings;
         if (settings == null || keyCode == 0) return;
         KeyBinding use = settings.keyBindUseItem;
-        if (use.getKeyCode() == keyCode && use.getIsKeyPressed()) ORDER.pressed(HotkeyOrder.USE_RELEASED, time(keyCode));
+        if (use.getKeyCode() == keyCode && use.getIsKeyPressed())
+            ORDER.pressed(HotkeyOrder.USE_RELEASED, time(keyCode));
     }
 
     private static long time(int keyCode) {

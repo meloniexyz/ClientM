@@ -14,9 +14,9 @@ import java.util.List;
  * change, then clicks. What does not fit (a slot key after a click) waits for the next tick, so a server sees the same
  * packets as from somebody who pressed a moment later.
  *
- * Hit Fix v5: while an item is in use (a sword blocking), the game throws clicks away, including those made after the use
- * key was let go but before the next tick. Those wait for the next tick too, when the block has ended. Clicks made while
- * still blocking do nothing, as in vanilla.
+ * Hit Fix v5: while an item is in use (a sword blocking), the game throws clicks away, including those made after the
+ * use key was let go but before the next tick. Those wait for the next tick too, when the block has ended. Clicks
+ * made while still blocking do nothing, as in vanilla.
  */
 public final class HotkeyOrder {
 
