@@ -19,6 +19,7 @@ import org.lwjgl.opengl.GL11;
 import com.clientm.module.Category;
 import com.clientm.module.Module;
 import com.clientm.net.ApolloTeam;
+import com.clientm.render.NametagLines;
 import com.clientm.render.WorldLabels;
 import com.clientm.setting.BoolSetting;
 import com.clientm.setting.InfoSetting;
@@ -202,7 +203,7 @@ public class TeamViewModule extends Module {
             if (p != null) {
                 if (p.isDead || p.worldObj != mc.theWorld) continue;
                 x = between(p.lastTickPosX, p.posX, partialTicks);
-                y = between(p.lastTickPosY, p.posY, partialTicks) + p.height + 0.8;
+                y = between(p.lastTickPosY, p.posY, partialTicks) + p.height + 0.8 + NametagLines.height(p);
                 z = between(p.lastTickPosZ, p.posZ, partialTicks);
             } else if (mate.remote) {
                 x = between(mate.px, mate.x, partialTicks);

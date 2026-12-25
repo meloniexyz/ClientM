@@ -8,9 +8,9 @@ import org.spongepowered.asm.mixin.Mixin;
 import org.spongepowered.asm.mixin.injection.At;
 import org.spongepowered.asm.mixin.injection.Redirect;
 
-import com.clientm.module.impl.NametagColoursModule;
+import com.clientm.render.NametagLines;
 
-/** Nametag Colours: the text of a nametag, before it is drawn. */
+/** The text of a nametag before it is drawn: the server's own line for it, and Nametag Colours. */
 @Mixin(RendererLivingEntity.class)
 public abstract class MixinRendererLivingEntity_NametagColours {
 
@@ -18,6 +18,6 @@ public abstract class MixinRendererLivingEntity_NametagColours {
         method = "renderName(Lnet/minecraft/entity/EntityLivingBase;DDD)V",
         at = @At(value = "INVOKE", target = "Lnet/minecraft/util/IChatComponent;getFormattedText()Ljava/lang/String;"))
     private String clientm$nametagColour(IChatComponent name, EntityLivingBase entity, double x, double y, double z) {
-        return NametagColoursModule.recolour(entity, name.getFormattedText());
+        return NametagLines.name(entity, name.getFormattedText());
     }
 }

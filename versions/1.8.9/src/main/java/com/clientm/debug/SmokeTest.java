@@ -105,6 +105,10 @@ public class SmokeTest {
         // Nobody is at the keyboard: losing focus must not pause the game or the pictures show the pause menu.
         mc.gameSettings.pauseOnLostFocus = false;
         if (mc.currentScreen instanceof net.minecraft.client.gui.GuiIngameMenu && t < 190) mc.displayGuiScreen(null);
+        if (NametagsTest.running()) {
+            NametagsTest.tick(mc);
+            return;
+        }
         t++;
         if (t < 120) {
             // Face south (towards the zombie summoned 4 blocks that way), looking slightly down.
@@ -132,6 +136,11 @@ public class SmokeTest {
             if ("animations".equals(System.getenv("CLIENTM_TOUR"))) {
                 t = 1000; // the animations test takes over, and quits
                 AnimationsTest.start();
+                return;
+            }
+            if ("nametags".equals(System.getenv("CLIENTM_TOUR"))) {
+                t = 1000; // the nametags test takes over, and quits
+                NametagsTest.start();
                 return;
             }
             if ("aim".equals(System.getenv("CLIENTM_TOUR"))) {

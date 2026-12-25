@@ -1,5 +1,12 @@
 package com.clientm.debug;
 
+import static com.clientm.debug.ApolloMessages.bytesField;
+import static com.clientm.debug.ApolloMessages.cat;
+import static com.clientm.debug.ApolloMessages.doubleField;
+import static com.clientm.debug.ApolloMessages.message;
+import static com.clientm.debug.ApolloMessages.uuid;
+import static com.clientm.debug.ApolloMessages.varintField;
+
 import java.util.UUID;
 
 import net.minecraft.client.Minecraft;
@@ -101,60 +108,39 @@ public final class TeamTest {
         add(FIRST_ID - 4, "Ally_Blue", cx + fx * 8 - rx * 4, cz + fz * 8 - rz * 4, 20F);
         add(FIRST_ID - 5, "Enemy_Red", cx + fx * 8 + rx * 4, cz + fz * 8 + rz * 4, 20F);
         add(FIRST_ID - 6, "Archer_Tag", cx + fx * 11 + rx * 7, cz + fz * 11 + rz * 7, 20F);
+        // Factions over the names, as Lunar's server plugin sends them
+        faction("Mate_Near", "green", "Vikings");
+        faction("Ally_Blue", "blue", "Romans");
+        faction("Enemy_Red", "red", "Spartans");
         circler = add(FIRST_ID - 1, "Mate_Circle", cx + 20, cz, 9F);
         for (Module m : ClientM.modules.all())
-            if (m.id.equals("teamview") || m.id.equals("nametagcolours")) m.setEnabled(true);
+            if (m.id.equals("teamview") || m.id.equals("nametagcolours") || m.id.equals("nametags")) m.setEnabled(true);
         say("Team test: 4 teammates (one walks round you, one far behind you, one leaves every 20 s),");
         say("an ally, an enemy and an archer-tagged player. Team View and Nametag Colours are on.");
+        say("Three of them have a faction over their name, sent the way Lunar's server plugin does.");
         say("Mate_Lunar circles 150 blocks out, known only from a pretend Lunar team list.");
     }
 
     /** A team list as Lunar's server plugin sends it: one far teammate, Mate_Lunar. */
     private void lunarList(double x, double y, double z) {
-        UUID id = UUID.nameUUIDFromBytes("ClientM test Mate_Lunar".getBytes());
-        byte[] uuid = cat(varintField(1, id.getMostSignificantBits()), varintField(2, id.getLeastSignificantBits()));
+        UUID id = testId("Mate_Lunar");
         byte[] place = cat(bytesField(1, "world".getBytes()), doubleField(2, x), doubleField(3, y), doubleField(4, z));
         byte[] member = cat(
-            bytesField(1, uuid),
+            bytesField(1, uuid(id)),
             bytesField(2, "{\"text\":\"Mate_Lunar\",\"color\":\"green\"}".getBytes()),
             bytesField(3, varintField(1, 0xFF55FF55L)),
             bytesField(4, place));
-        byte[] list = bytesField(1, member);
+        ApolloTeam.read(message("team.v1.UpdateTeamMembersMessage", bytesField(1, member)));
+    }
+
+    private static void faction(String player, String colour, String faction) {
         ApolloTeam.read(
-            cat(
-                bytesField(1, "type.googleapis.com/lunarclient.apollo.team.v1.UpdateTeamMembersMessage".getBytes()),
-                bytesField(2, list)));
+            ApolloMessages
+                .nametag(testId(player), ApolloMessages.faction(faction, colour), ApolloMessages.text(player, colour)));
     }
 
-    private static byte[] varint(long v) {
-        java.io.ByteArrayOutputStream out = new java.io.ByteArrayOutputStream();
-        while ((v & ~0x7FL) != 0) {
-            out.write((int) (v & 0x7F) | 0x80);
-            v >>>= 7;
-        }
-        out.write((int) v);
-        return out.toByteArray();
-    }
-
-    private static byte[] varintField(int n, long v) {
-        return cat(varint(n << 3), varint(v));
-    }
-
-    private static byte[] bytesField(int n, byte[] b) {
-        return cat(varint(n << 3 | 2), varint(b.length), b);
-    }
-
-    private static byte[] doubleField(int n, double d) {
-        long v = Double.doubleToLongBits(d);
-        byte[] b = new byte[8];
-        for (int i = 0; i < 8; i++) b[i] = (byte) (v >>> (8 * i));
-        return cat(varint(n << 3 | 1), b);
-    }
-
-    private static byte[] cat(byte[]... parts) {
-        java.io.ByteArrayOutputStream out = new java.io.ByteArrayOutputStream();
-        for (byte[] p : parts) out.write(p, 0, p.length);
-        return out.toByteArray();
+    private static UUID testId(String name) {
+        return UUID.nameUUIDFromBytes(("ClientM test " + name).getBytes());
     }
 
     private void team(String name, String prefix) {
@@ -170,7 +156,7 @@ public final class TeamTest {
     }
 
     private EntityOtherPlayerMP add(int id, String name, double x, double z, float health) {
-        GameProfile profile = new GameProfile(UUID.nameUUIDFromBytes(("ClientM test " + name).getBytes()), name);
+        GameProfile profile = new GameProfile(testId(name), name);
         EntityOtherPlayerMP p = new EntityOtherPlayerMP(world, profile);
         p.setPositionAndRotation(x, ground(x, z), z, 0F, 0F);
         p.setHealth(health);

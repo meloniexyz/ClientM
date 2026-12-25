@@ -7,12 +7,16 @@ import com.clientm.module.Category;
 import com.clientm.module.Module;
 import com.clientm.setting.BoolSetting;
 
-/** Nametag options: your own nametag in third person, which vanilla leaves out. */
+/**
+ * Nametag options: your own nametag in third person, which vanilla leaves out, and the lines servers with Lunar
+ * Client's plugin add to a nametag, such as the faction (see {@link com.clientm.render.NametagLines}).
+ */
 public class NametagsModule extends Module {
 
     private static NametagsModule instance;
 
     private final BoolSetting own = add(new BoolSetting("own", "Show own nametag", true));
+    private final BoolSetting server = add(new BoolSetting("serverlines", "Show faction from server", true));
 
     /** True while the world's entities are drawn: the player shown in the inventory gets no nametag. */
     public static boolean drawingWorld;
@@ -24,7 +28,13 @@ public class NametagsModule extends Module {
 
     @Override
     public String description() {
-        return "See your own nametag in third person (F5)";
+        return "Factions over names, and your own nametag in F5";
+    }
+
+    /** Whether nametags take the lines the server sends for them. */
+    public static boolean serverLines() {
+        NametagsModule m = instance;
+        return m != null && m.enabled && m.server.value;
     }
 
     /** Whether this is the player themself and their nametag should show now (vanilla's other rules still hold). */

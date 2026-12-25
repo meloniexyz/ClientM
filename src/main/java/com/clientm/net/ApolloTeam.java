@@ -30,8 +30,8 @@ import io.netty.buffer.Unpooled;
  * Team positions from HCF servers that run Lunar Client's server plugin (Apollo). Such a server finds Lunar players by
  * the plugin channel {@value #CHANNEL} they register, and sends each of them, every tick, the members of their team:
  * for those further away than it sends players to you (about 48 blocks), where they are, at any distance in the same
- * world. ClientM registers the same channel when joining a server and reads those lists; everything else on the
- * channel is ignored.
+ * world. ClientM registers the same channel when joining a server and reads those lists, and nametags
+ * ({@link ApolloNametags}); everything else on the channel is ignored.
  * <p>
  * Each message is a protobuf {@code google.protobuf.Any}: field 1 the type's name, field 2 the message. The team list
  * ({@code lunarclient.apollo.team.v1.UpdateTeamMembersMessage}) is a list of members, each with a player id (two
@@ -97,6 +97,7 @@ public final class ApolloTeam {
         // A new connection: what the last server sent is gone, and this one is told about the channel
         netHandler = handler;
         members = Collections.emptyMap();
+        ApolloNametags.clear();
         if (handler == null || mc.isSingleplayer()) return;
         ByteBuf names = Unpooled.wrappedBuffer(CHANNEL.getBytes(StandardCharsets.UTF_8));
         mc.getNetHandler()
@@ -124,6 +125,10 @@ public final class ApolloTeam {
             if (f.number == 2 && f.bytes != null) value = f.bytes;
         }
         if (type == null) return;
+        if (type.contains(".nametag.")) {
+            ApolloNametags.read(type, value);
+            return;
+        }
         if (type.endsWith(".ResetTeamMembersMessage")) {
             members = Collections.emptyMap();
             lastList = System.currentTimeMillis();
@@ -160,7 +165,7 @@ public final class ApolloTeam {
     }
 
     /** Two whole numbers (numbered 1 and 2): the two halves of an id. A colour has only one. */
-    private static UUID uuid(List<Proto.Field> fields) {
+    static UUID uuid(List<Proto.Field> fields) {
         long high = 0, low = 0;
         int seen = 0;
         for (Proto.Field f : fields) {
@@ -189,7 +194,7 @@ public final class ApolloTeam {
         return any ? at : null;
     }
 
-    private static boolean looksLikeText(byte[] b) {
+    static boolean looksLikeText(byte[] b) {
         return b.length > 1 && (b[0] == '{' || b[0] == '"' || b[0] == '[');
     }
 

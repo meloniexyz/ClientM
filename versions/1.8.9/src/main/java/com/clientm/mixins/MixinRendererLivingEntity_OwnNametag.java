@@ -12,6 +12,7 @@ import org.spongepowered.asm.mixin.injection.callback.CallbackInfo;
 import org.spongepowered.asm.mixin.injection.callback.CallbackInfoReturnable;
 
 import com.clientm.module.impl.NametagsModule;
+import com.clientm.render.NametagLines;
 
 /** Your own nametag in third person, and nametags that face the camera when it looks at you from the front. */
 @Mixin(RendererLivingEntity.class)
@@ -28,7 +29,9 @@ public abstract class MixinRendererLivingEntity_OwnNametag<T extends EntityLivin
         at = @At("RETURN"),
         cancellable = true)
     private void clientm$ownNametag(T entity, CallbackInfoReturnable<Boolean> cir) {
-        if (!cir.getReturnValue() && NametagsModule.showOwn(entity)) cir.setReturnValue(true);
+        boolean shown = cir.getReturnValue();
+        boolean show = (shown || NametagsModule.showOwn(entity)) && !NametagLines.hidden(entity);
+        if (show != shown) cir.setReturnValue(show);
     }
 
     @Inject(method = "renderName(Lnet/minecraft/entity/EntityLivingBase;DDD)V", at = @At("HEAD"))

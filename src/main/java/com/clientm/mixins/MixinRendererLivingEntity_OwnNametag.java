@@ -10,6 +10,7 @@ import org.spongepowered.asm.mixin.injection.Inject;
 import org.spongepowered.asm.mixin.injection.callback.CallbackInfo;
 
 import com.clientm.module.impl.NametagsModule;
+import com.clientm.render.NametagLines;
 import com.llamalad7.mixinextras.injector.ModifyReturnValue;
 
 /** Your own nametag in third person, and nametags that face the camera when it looks at you from the front. */
@@ -21,7 +22,7 @@ public abstract class MixinRendererLivingEntity_OwnNametag extends Render {
     /** func_110813_b: whether the entity's nametag is drawn. */
     @ModifyReturnValue(method = "func_110813_b", at = @At("RETURN"))
     private boolean clientm$ownNametag(boolean shown, EntityLivingBase entity) {
-        return shown || NametagsModule.showOwn(entity);
+        return (shown || NametagsModule.showOwn(entity)) && !NametagLines.hidden(entity);
     }
 
     @Inject(method = "passSpecialRender", at = @At("HEAD"))
