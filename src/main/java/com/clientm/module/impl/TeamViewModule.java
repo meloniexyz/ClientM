@@ -117,10 +117,8 @@ public class TeamViewModule extends Module {
             EntityPlayer p = (EntityPlayer) o;
             if (p == mc.thePlayer || p.isDead) continue;
             UUID id = id(p);
-            if (
-                lunar ? !ApolloTeam.isTeammate(id)
-                    : NametagColoursModule.relation(p) != NametagColoursModule.Relation.TEAM
-            ) {
+            if (lunar ? !ApolloTeam.isTeammate(id)
+                : NametagColoursModule.relation(p) != NametagColoursModule.Relation.TEAM) {
                 // Here and no longer a teammate: no arrow to where they were last seen as one
                 mates.remove(id);
                 continue;
