@@ -150,8 +150,7 @@ final class FrameConverter {
     private final int filter;
     private final float[] grade;
     private long setLayout, layout, pipeline, fast, sampler;
-    /** One for the game's queue and one for the queue beside it, which may both be converting. */
-    private final long[] buffers = new long[2], memories = new long[2];
+    private long buffer, memory;
     private final long bufferSize;
 
     /** @param canvasWidth the shape the game's picture is fitted into; 0 for the picture's own */
@@ -228,11 +227,11 @@ final class FrameConverter {
                     null,
                     p));
             sampler = p.get(0);
-            for (int i = 0; i < buffers.length; i++) createBuffer(gpu, stack, i);
+            createBuffer(gpu, stack);
         }
     }
 
-    private void createBuffer(VkPhysicalDevice gpu, MemoryStack stack, int index) {
+    private void createBuffer(VkPhysicalDevice gpu, MemoryStack stack) {
         LongBuffer p = stack.mallocLong(1);
         check(
             vkCreateBuffer(
@@ -243,9 +242,9 @@ final class FrameConverter {
                     .usage(VK_BUFFER_USAGE_STORAGE_BUFFER_BIT | VK_BUFFER_USAGE_TRANSFER_SRC_BIT),
                 null,
                 p));
-        buffers[index] = p.get(0);
+        buffer = p.get(0);
         VkMemoryRequirements needs = VkMemoryRequirements.malloc(stack);
-        vkGetBufferMemoryRequirements(device, buffers[index], needs);
+        vkGetBufferMemoryRequirements(device, buffer, needs);
         VkPhysicalDeviceMemoryProperties types = VkPhysicalDeviceMemoryProperties.calloc(stack);
         vkGetPhysicalDeviceMemoryProperties(gpu, types);
         int type = 0;
@@ -262,8 +261,8 @@ final class FrameConverter {
                     .memoryTypeIndex(type),
                 null,
                 p));
-        memories[index] = p.get(0);
-        check(vkBindBufferMemory(device, buffers[index], memories[index], 0));
+        memory = p.get(0);
+        check(vkBindBufferMemory(device, buffer, memory, 0));
     }
 
     private long pipeline(MemoryStack stack, String shader) {
@@ -325,10 +324,8 @@ final class FrameConverter {
      *
      * @param view    the game's picture, in GENERAL layout
      * @param topDown false when its first row is the bottom one, as in OpenGL
-     * @param aside   whether the commands go to the queue beside the game's
      */
-    void record(VkCommandBuffer cmd, long view, int width, int height, boolean topDown, int input, boolean aside) {
-        long buffer = buffers[aside ? 1 : 0];
+    void record(VkCommandBuffer cmd, long view, int width, int height, boolean topDown, int input) {
         boolean same = fast != 0 && topDown
             && width == config.width
             && height == config.height
@@ -448,10 +445,8 @@ final class FrameConverter {
         vkDestroyPipelineLayout(device, layout, null);
         vkDestroyDescriptorSetLayout(device, setLayout, null);
         vkDestroySampler(device, sampler, null);
-        for (int i = 0; i < buffers.length; i++) {
-            vkDestroyBuffer(device, buffers[i], null);
-            vkFreeMemory(device, memories[i], null);
-        }
+        vkDestroyBuffer(device, buffer, null);
+        vkFreeMemory(device, memory, null);
     }
 
     private static void check(int result) {

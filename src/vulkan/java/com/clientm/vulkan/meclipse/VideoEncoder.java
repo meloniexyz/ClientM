@@ -36,7 +36,6 @@ import org.lwjgl.vulkan.VkMemoryAllocateInfo;
 import org.lwjgl.vulkan.VkMemoryRequirements;
 import org.lwjgl.vulkan.VkPhysicalDevice;
 import org.lwjgl.vulkan.VkPhysicalDeviceMemoryProperties;
-import org.lwjgl.vulkan.VkPhysicalDeviceProperties;
 import org.lwjgl.vulkan.VkQueryPoolCreateInfo;
 import org.lwjgl.vulkan.VkQueryPoolVideoEncodeFeedbackCreateInfoKHR;
 import org.lwjgl.vulkan.VkQueue;
@@ -98,8 +97,6 @@ public final class VideoEncoder extends PictureEncoder {
         public int family;
         /** The queue family that only copies, beside the game's drawing, or -1. */
         public int copyFamily = -1;
-        /** The queue family that converts the pictures while the game draws on, or -1: the game's own does it. */
-        public int computeFamily = -1;
         public final java.util.EnumSet<Codec> codecs = java.util.EnumSet.noneOf(Codec.class);
 
         public String[] extensions() {
@@ -249,18 +246,6 @@ public final class VideoEncoder extends PictureEncoder {
                     .queueFlags();
                 if ((flags & VK_QUEUE_TRANSFER_BIT) != 0 && (flags & others) == 0) best.copyFamily = i;
             }
-            // The window's pictures are then shared by two queues. That costs nothing on NVIDIA, where it was
-            // measured; other cards may keep shared pictures uncompressed. CLIENTM_ME_ASYNC=0 turns it off.
-            VkPhysicalDeviceProperties card = VkPhysicalDeviceProperties.malloc(stack);
-            vkGetPhysicalDeviceProperties(gpu, card);
-            if (best != null && card.vendorID() == 0x10DE && !"0".equals(System.getenv("CLIENTM_ME_ASYNC")))
-                for (int i = 0; i < n.get(0) && best.computeFamily < 0; i++) {
-                    int flags = props.get(i)
-                        .queueFamilyProperties()
-                        .queueFlags();
-                    if ((flags & VK_QUEUE_COMPUTE_BIT) != 0 && (flags & VK_QUEUE_GRAPHICS_BIT) == 0
-                        && i != best.family) best.computeFamily = i;
-                }
             return best;
         }
     }

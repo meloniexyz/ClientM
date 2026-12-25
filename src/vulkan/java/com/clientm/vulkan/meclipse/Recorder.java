@@ -85,7 +85,7 @@ public final class Recorder {
     public final Settings settings;
     private final VkPhysicalDevice gpu;
     private final VkDevice device;
-    private final int gameFamily, encodeFamily, copyFamily, computeFamily;
+    private final int gameFamily, encodeFamily, copyFamily;
     /** Held while using the encoder's queue, and by the game while it waits for the whole device. */
     private final Object deviceLock;
     private final Consumer<String> say;
@@ -95,8 +95,6 @@ public final class Recorder {
     private FrameConverter converter;
     private RecordingDot dot;
     private ScreenMessage message;
-    /** Commands for converting on a queue beside the game's, or null when the game's queue does it. */
-    private Aside aside;
     private PacketRing ring;
     private Sound sound;
     private long nextLook;
@@ -127,13 +125,12 @@ public final class Recorder {
     private static final int MOST_FILLED_SECONDS_PART = 4;
 
     public Recorder(VkPhysicalDevice gpu, VkDevice device, int gameFamily, int encodeFamily, int copyFamily,
-        int computeFamily, Object deviceLock, Settings settings, boolean record, Consumer<String> say) {
+        Object deviceLock, Settings settings, boolean record, Consumer<String> say) {
         this.gpu = gpu;
         this.device = device;
         this.gameFamily = gameFamily;
         this.encodeFamily = encodeFamily;
         this.copyFamily = copyFamily;
-        this.computeFamily = computeFamily;
         this.deviceLock = deviceLock;
         this.settings = settings;
         this.say = say;
@@ -214,27 +211,7 @@ public final class Recorder {
     }
 
     public void record(VkCommandBuffer cmd, long view, int width, int height, boolean topDown, int input) {
-        converter.record(cmd, view, width, height, topDown, input, false);
-    }
-
-    /** Whether pictures can be converted beside the game's own drawing: then {@link #recordAside} does it. */
-    public boolean hasAside() {
-        return aside != null;
-    }
-
-    /**
-     * Like {@link #record}, into commands for the queue beside the game's. The caller ends them, and submits them
-     * after the game's own: waiting for {@link #handover}, signalling {@link #timeline}.
-     */
-    public VkCommandBuffer recordAside(long view, int width, int height, int input) {
-        VkCommandBuffer cmd = aside.begin(input);
-        converter.record(cmd, view, width, height, true, input, true);
-        return cmd;
-    }
-
-    /** Signalled by the game's submit when the picture for this input is drawn. */
-    public long handover(int input) {
-        return aside.drawn[input];
+        converter.record(cmd, view, width, height, topDown, input);
     }
 
     /** The semaphore the game's submit has to signal when it recorded a picture. */
@@ -433,13 +410,7 @@ public final class Recorder {
     private void open() throws InterruptedException {
         VideoEncoder.Config v = settings.video;
         encoder = settings.cpu ? new CpuEncoder(gpu, device, v)
-            : new VideoEncoder(
-                gpu,
-                device,
-                encodeFamily,
-                computeFamily < 0 ? new int[] { gameFamily } : new int[] { gameFamily, computeFamily },
-                v);
-        if (computeFamily >= 0) aside = new Aside(device, computeFamily, encoder.inputs());
+            : new VideoEncoder(gpu, device, encodeFamily, new int[] { gameFamily }, v);
         converter = new FrameConverter(
             gpu,
             device,
@@ -682,7 +653,6 @@ public final class Recorder {
         synchronized (deviceLock) {
             if (outstanding.get() > 0) vkDeviceWaitIdle(device);
             if (converter != null) converter.destroy();
-            if (aside != null) aside.destroy();
             if (dot != null) dot.destroy();
             if (message != null) message.destroy();
             if (encoder != null) encoder.destroy();
