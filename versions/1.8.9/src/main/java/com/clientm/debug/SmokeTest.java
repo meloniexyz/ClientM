@@ -148,6 +148,11 @@ public class SmokeTest {
                 AimTest.start();
                 return;
             }
+            if ("teamview".equals(System.getenv("CLIENTM_TOUR"))) {
+                t = 1000; // the Team View test takes over, and quits
+                TeamViewTest.start();
+                return;
+            }
             shot("clientm-smoke.png");
             mc.gameSettings.thirdPersonView = 2;
         } else if (t == 150) {
