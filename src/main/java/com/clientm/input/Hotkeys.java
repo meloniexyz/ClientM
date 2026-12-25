@@ -9,7 +9,7 @@ import org.lwjgl.input.Mouse;
 
 import com.clientm.module.impl.HitFixModule;
 
-/** Hit Fix v4. Feeds {@link HotkeyOrder} from the game's key bindings. Called by the mixins into KeyBinding and Minecraft. */
+/** Feeds {@link HotkeyOrder} from the game's key bindings. Called by the mixins into KeyBinding and Minecraft. */
 public final class Hotkeys {
 
     private static final HotkeyOrder ORDER = new HotkeyOrder();
@@ -20,10 +20,22 @@ public final class Hotkeys {
     public static void pressed(int keyCode) {
         GameSettings settings = Minecraft.getMinecraft().gameSettings;
         if (settings == null || keyCode == 0) return;
-        long time = keyCode < 0 ? Mouse.getEventNanoseconds() : Keyboard.getEventNanoseconds();
+        long time = time(keyCode);
         for (int kind = 0; kind <= HotkeyOrder.USE; kind++) {
             if (binding(settings, kind).getKeyCode() == keyCode) ORDER.pressed(kind, time);
         }
+    }
+
+    /** The game is about to mark this key as let go. */
+    public static void released(int keyCode) {
+        GameSettings settings = Minecraft.getMinecraft().gameSettings;
+        if (settings == null || keyCode == 0) return;
+        KeyBinding use = settings.keyBindUseItem;
+        if (use.getKeyCode() == keyCode && use.getIsKeyPressed()) ORDER.pressed(HotkeyOrder.USE_RELEASED, time(keyCode));
+    }
+
+    private static long time(int keyCode) {
+        return keyCode < 0 ? Mouse.getEventNanoseconds() : Keyboard.getEventNanoseconds();
     }
 
     public static void clear() {
@@ -33,10 +45,6 @@ public final class Hotkeys {
     /** Stands in for key.isPressed() in the game tick. */
     public static boolean isPressed(KeyBinding key) {
         Minecraft mc = Minecraft.getMinecraft();
-        if (!HitFixModule.pressOrder()) {
-            ORDER.clear();
-            return key.isPressed();
-        }
         for (int kind = 0; kind <= HotkeyOrder.USE; kind++) {
             if (binding(mc.gameSettings, kind) != key) continue;
             // The tick asks for hotbar key 1 first, after it has read all input.
@@ -52,7 +60,8 @@ public final class Hotkeys {
             KeyBinding key = binding(mc.gameSettings, kind);
             while (key.isPressed()) counts[kind]++;
         }
-        ORDER.plan(counts, mc.thePlayer.inventory.currentItem, mc.thePlayer.isUsingItem());
+        boolean stopsUsing = HitFixModule.hitsAfterBlock() && !mc.gameSettings.keyBindUseItem.getIsKeyPressed();
+        ORDER.plan(counts, mc.thePlayer.inventory.currentItem, mc.thePlayer.isUsingItem(), stopsUsing);
     }
 
     private static KeyBinding binding(GameSettings settings, int kind) {

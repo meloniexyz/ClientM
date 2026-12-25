@@ -22,7 +22,7 @@ import com.clientm.setting.Setting;
 import com.google.gson.JsonObject;
 
 /**
- * Every hit improvement, as numbered versions that work together and can be switched off one by one. The numbers mean
+ * Fixes for hits the game itself loses or shows late in PvP, as numbered versions that work together and can be switched off one by one. The numbers mean
  * the same in both games; a version the game does not need is listed as already in it. The menu shows
  * {@link #rows}: each version with one simple line and a "See details" that expands.
  * <ul>
@@ -34,9 +34,8 @@ import com.google.gson.JsonObject;
  * <li>v3 (1.8.9): 1.8 finds what you are aiming at with the head's yaw, which follows the mouse once per game tick, so
  * clicks were checked against where you looked up to 50 ms earlier, left to right only. See
  * MixinEntityLivingBase_AimDelay.</li>
- * <li>v4: see HotkeyOrder.</li>
- * <li>v5: see FreshAim.</li>
- * <li>v6: see MixinMinecraft_Clicks.</li>
+ * <li>v4: see FreshAim.</li>
+ * <li>v5: see HotkeyOrder.</li>
  * </ul>
  */
 public class HitFixModule extends Module {
@@ -70,41 +69,37 @@ public class HitFixModule extends Module {
     private final BoolSetting packets = version(
         "packets",
         !MC189,
-        "Hits show the moment the server sends them",
-        "1.7 looks at what the server sent only 20 times a second, so hits, knockback and players' positions could show "
-            + "up to 50 ms late. With this on, it looks on every frame, as 1.8 does. Your clicks are sent as before.");
+        "Hits and knockback show right away",
+        "1.7 looks at what the server sent only 20 times a second, so hits, knockback and where players are could show up "
+            + "to 50 ms late. With this on, it looks on every frame, as 1.8 does. You react to a hit sooner and aim at "
+            + "where the player really is.");
     private final BoolSetting hitDelay = version(
         "hitdelay",
         MC189,
-        "Missing a swing no longer blocks your clicks",
-        "In 1.8, a click that hits nothing makes the game ignore your next clicks for up to half a second. With this on, "
-            + "every click counts, as in 1.7. It does not click for you or change your reach.");
+        "A missed swing no longer blocks your next hit",
+        "In 1.8, a swing that misses makes the game ignore your next clicks for up to half a second, which breaks combos. "
+            + "With this on, every click counts, as in 1.7. It does not click for you or change your reach.");
     private final BoolSetting aimDelay = version(
         "aimdelay",
         MC189,
-        "Hits land where your crosshair is right now",
-        "1.8 checks a click against where you looked left or right up to 50 ms ago, so a quick flick onto someone could "
-            + "miss. With this on, it uses where you aim right now, as in 1.7. Reach and hitboxes stay the same.");
-    private final BoolSetting pressOrder = version(
-        "pressorder",
-        true,
-        "Fast slot keys and clicks use the right item",
-        "If you press a slot key and click within the same 50 ms, the game can hit with the wrong item or pick the wrong "
-            + "slot. With this on, keys and clicks count in the order you pressed them. A slot key pressed after a "
-            + "click waits for the next tick, so servers see normal play.");
+        "Flicks hit the player under your crosshair",
+        "1.8 checks a hit against where you looked left or right up to 50 ms ago, so a quick flick onto a player, or "
+            + "following one who strafes, could miss. With this on, it uses where you aim right now, as in 1.7. Reach and "
+            + "hitboxes stay the same.");
     private final BoolSetting freshAim = version(
         "freshaim",
         true,
-        "Clicks use your very latest mouse movement",
-        "The game checks a click with the aim of the last frame it drew. With this on, it reads the mouse once more just "
-            + "before the check. That is up to one frame newer: about 16 ms at 60 FPS, 2 ms at 500 FPS. The smooth camera "
-            + "is left as it is.");
-    private final BoolSetting firstClick = version(
-        "firstclick",
+        "Hits use your very latest mouse movement",
+        "The game checks a hit with the aim of the last frame it drew. With this on, it reads the mouse once more just "
+            + "before the check, so a moving player is easier to stay on. That is up to one frame newer: about 16 ms at 60 "
+            + "FPS, 2 ms at 500 FPS.");
+    private final BoolSetting hitsAfterBlock = version(
+        "afterblock",
         true,
-        "The first click after closing a screen counts",
-        "Right after you close your inventory, a chest or the chat, the game can ignore a click for up to 50 ms. With "
-            + "this on, that click counts. The click that closes a screen still does not hit anything.");
+        "Block-hitting no longer loses hits",
+        "If you stop blocking and hit within the same 50 ms, the game throws that hit away. With this on, it goes out on "
+            + "the next tick, right after the block has ended. Hits while you are still blocking do nothing, as always, so "
+            + "servers see normal block-hitting.");
     private final BoolSetting hurtCamera17 = add(new BoolSetting("hurtcam17", "1.7 hurt camera", false));
 
     public HitFixModule() {
@@ -120,7 +115,7 @@ public class HitFixModule extends Module {
 
     @Override
     public String description() {
-        return "Better hits: v1 to v6";
+        return "Land your PvP hits: v1 to v5";
     }
 
     /** The menu's rows. The width of a text and the room for one decide where the details break into lines. */
@@ -179,19 +174,14 @@ public class HitFixModule extends Module {
         return instance != null && on(instance.aimDelay);
     }
 
-    /** v4: whether slot keys and clicks count in the order they were pressed. */
-    public static boolean pressOrder() {
-        return instance != null && on(instance.pressOrder);
-    }
-
-    /** v5: whether the mouse is read again before clicks are checked. */
+    /** v4: whether the mouse is read again before hits are checked. */
     public static boolean freshAim() {
         return instance != null && on(instance.freshAim);
     }
 
-    /** v6: whether closing a screen lets the next click through at once. */
-    public static boolean firstClick() {
-        return instance != null && on(instance.firstClick);
+    /** v5: whether hits made after letting go of a block, but before the game noticed, count on the next tick. */
+    public static boolean hitsAfterBlock() {
+        return instance != null && on(instance.hitsAfterBlock);
     }
 
     /** Whether the hurt camera should keep its 1.7 look; see MixinEntityRenderer_HurtCam17. */

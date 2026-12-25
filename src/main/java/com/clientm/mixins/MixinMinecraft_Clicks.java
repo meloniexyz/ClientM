@@ -10,9 +10,8 @@ import org.spongepowered.asm.mixin.injection.Inject;
 import org.spongepowered.asm.mixin.injection.callback.CallbackInfo;
 
 import com.clientm.input.FreshAim;
-import com.clientm.module.impl.HitFixModule;
 
-/** Hit Fix v5 and v6: what the aim and the click counter are when a tick looks at your clicks. */
+/** Hit Fix v4 (the newest aim), and the first click after closing a screen counts. */
 @Mixin(Minecraft.class)
 public abstract class MixinMinecraft_Clicks {
 
@@ -38,6 +37,6 @@ public abstract class MixinMinecraft_Clicks {
             target = "Lnet/minecraft/client/Minecraft;setIngameFocus()V",
             shift = At.Shift.AFTER))
     private void clientm$screenClosed(GuiScreen screen, CallbackInfo ci) {
-        if (HitFixModule.firstClick()) leftClickCounter = 0;
+        leftClickCounter = 0;
     }
 }

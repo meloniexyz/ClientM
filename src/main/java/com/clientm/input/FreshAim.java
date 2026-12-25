@@ -7,7 +7,7 @@ import org.lwjgl.opengl.Display;
 import com.clientm.module.impl.HitFixModule;
 
 /**
- * Hit Fix v5. The game turns the player with the mouse while drawing a frame, but checks clicks at the start of a tick,
+ * Hit Fix v4. The game turns the player with the mouse while drawing a frame, but checks clicks at the start of a tick,
  * before the next frame: movement that has arrived since then only counts for the next click. This applies it first,
  * exactly as EntityRenderer.updateCameraAndRender does. The order of what is sent does not change.
  */
