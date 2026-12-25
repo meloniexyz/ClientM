@@ -22,7 +22,8 @@ import cpw.mods.fml.common.gameevent.TickEvent;
  * Developer tool, CLIENTM_TEAM_TEST=1: in any world, puts pretend players round you for trying Team View and Nametag
  * Colours without a server. They exist on this client only, in scoreboard teams whose name colours are the ones HCF
  * servers use: three teammates (green) standing near, far behind and walking a circle, one that leaves and comes back
- * every 20 seconds, and an ally (blue), an enemy (red) and an archer-tagged player (dark red).
+ * every 20 seconds, and an ally (blue), an enemy (red), an archer-tagged player (dark red) and a stranger whose name is
+ * green although they are not on the server's team list.
  */
 public final class TeamTest {
 
@@ -90,6 +91,7 @@ public final class TeamTest {
         join("Mate_Circle", "cmTeam");
         join("Mate_Far", "cmTeam");
         join("Mate_Leaver", "cmTeam");
+        join("Green_Stranger", "cmTeam");
         join("Ally_Blue", "cmAlly");
         join("Enemy_Red", "cmEnemy");
         join("Archer_Tag", "cmArcher");
@@ -101,15 +103,17 @@ public final class TeamTest {
         add(FIRST_ID - 4, "Ally_Blue", cx + fx * 8 - rx * 4, cz + fz * 8 - rz * 4, 20F);
         add(FIRST_ID - 5, "Enemy_Red", cx + fx * 8 + rx * 4, cz + fz * 8 + rz * 4, 20F);
         add(FIRST_ID - 6, "Archer_Tag", cx + fx * 11 + rx * 7, cz + fz * 11 + rz * 7, 20F);
+        add(FIRST_ID - 7, "Green_Stranger", cx + fx * 14, cz + fz * 14, 20F);
         circler = add(FIRST_ID - 1, "Mate_Circle", cx + 20, cz, 9F);
         for (Module m : ClientM.modules.all())
             if (m.id.equals("teamview") || m.id.equals("nametagcolours")) m.setEnabled(true);
         say("Team test: 4 teammates (one walks round you, one far behind you, one leaves every 20 s),");
-        say("an ally, an enemy and an archer-tagged player. Team View and Nametag Colours are on.");
+        say("an ally, an enemy, an archer-tagged player and Green_Stranger, a green name that is not on the team list,");
+        say("so Team View must not show them. Team View and Nametag Colours are on.");
         say("Mate_Lunar circles 150 blocks out, known only from a pretend Lunar team list.");
     }
 
-    /** A team list as Lunar's server plugin sends it: one far teammate, Mate_Lunar. */
+    /** A team list as Lunar's server plugin sends it: Mate_Lunar far away, the others by id only, without a place. */
     private void lunarList(double x, double y, double z) {
         UUID id = UUID.nameUUIDFromBytes("ClientM test Mate_Lunar".getBytes());
         byte[] uuid = cat(varintField(1, id.getMostSignificantBits()), varintField(2, id.getLeastSignificantBits()));
@@ -120,6 +124,11 @@ public final class TeamTest {
             bytesField(3, varintField(1, 0xFF55FF55L)),
             bytesField(4, place));
         byte[] list = bytesField(1, member);
+        for (String near : new String[] { "Mate_Near", "Mate_Circle", "Mate_Far", "Mate_Leaver" }) {
+            UUID n = UUID.nameUUIDFromBytes(("ClientM test " + near).getBytes());
+            byte[] nearId = cat(varintField(1, n.getMostSignificantBits()), varintField(2, n.getLeastSignificantBits()));
+            list = cat(list, bytesField(1, bytesField(1, nearId)));
+        }
         ApolloTeam.read(
             cat(
                 bytesField(1, "type.googleapis.com/lunarclient.apollo.team.v1.UpdateTeamMembersMessage".getBytes()),

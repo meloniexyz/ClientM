@@ -29,8 +29,8 @@ import com.clientm.setting.IntSetting;
  * crosshair. Only players whose name the server colours as your teammate are ever shown (see
  * {@link NametagColoursModule#relation}), and only while the server sends them, which it does for players nearby. A
  * teammate who goes out of that range keeps a fainter arrow to where they were last seen, for {@link #REMEMBER} ms. On
- * servers with Lunar Client's plugin, the server's team list gives the places of the far ones too (see
- * {@link ApolloTeam}).
+ * servers with Lunar Client's plugin, the server's team list alone says who is a teammate, whatever the name colours,
+ * and gives the places of the far ones too (see {@link ApolloTeam}).
  */
 public class TeamViewModule extends Module {
 
@@ -79,7 +79,7 @@ public class TeamViewModule extends Module {
                 "lunar",
                 "Team positions from server",
                 () -> ApolloTeam.active() ? "Yes, at any distance" : "No, only nearby players"));
-        add(new InfoSetting("how", "Who is a teammate", () -> "Server, or set in Nametag Colours"));
+        add(new InfoSetting("how", "Who is a teammate", () -> ApolloTeam.listed() ? "Server's team list" : "Name colour (Nametag Colours)"));
     }
 
     @Override
@@ -106,12 +106,19 @@ public class TeamViewModule extends Module {
             m.remote = false;
         }
         inView = 0;
+        // Lunar's plugin: the server names the whole team, so a green name that is not on its list is not a teammate
+        boolean lunar = ApolloTeam.listed();
         for (Object o : mc.theWorld.playerEntities) {
             EntityPlayer p = (EntityPlayer) o;
-            if (p == mc.thePlayer || p.isDead || NametagColoursModule.relation(p) != NametagColoursModule.Relation.TEAM)
+            if (p == mc.thePlayer || p.isDead) continue;
+            UUID id = id(p);
+            if (lunar ? !ApolloTeam.isTeammate(id)
+                : NametagColoursModule.relation(p) != NametagColoursModule.Relation.TEAM) {
+                // Here and no longer a teammate: no arrow to where they were last seen as one
+                mates.remove(id);
                 continue;
-            String name = p.getCommandSenderName();
-            Mate m = mate(id(p));
+            }
+            Mate m = mate(id);
             m.player = p;
             m.x = p.posX;
             m.y = p.posY;
@@ -119,9 +126,8 @@ public class TeamViewModule extends Module {
             m.seen = now;
             inView++;
             float d = mc.thePlayer.getDistanceToEntity(p);
-            // Where the ordinary nametag is in plain sight above their head, the name is not written twice
-            boolean named = d < (p.isSneaking() ? 32 : 64) && !p.isInvisible() && mc.thePlayer.canEntityBeSeen(p);
-            StringBuilder s = new StringBuilder(named ? "" : name);
+            // Always with the name: without it, the label of someone far off seems to belong to whoever stands in front
+            StringBuilder s = new StringBuilder(p.getCommandSenderName());
             if (health.value) {
                 float hp = p.getHealth();
                 s.append(hp > 13 ? " \u00a7a" : hp > 7 ? " \u00a7e" : " \u00a7c")
@@ -131,11 +137,9 @@ public class TeamViewModule extends Module {
             if (distance.value) s.append(" \u00a77")
                 .append((int) d)
                 .append('m');
-            m.label = s.toString()
-                .trim();
+            m.label = s.toString();
         }
-        // Lunar's plugin: the rest of the team, wherever they are in this world
-        boolean lunar = ApolloTeam.active();
+        // The rest of the team, wherever they are in this world
         if (lunar) for (ApolloTeam.Member t : ApolloTeam.members()
             .values()) {
                 if (t.at == null || t.id.equals(id(mc.thePlayer))) continue;
@@ -209,7 +213,7 @@ public class TeamViewModule extends Module {
                 y = between(mate.py, mate.y, partialTicks) + 1.8 + 0.8;
                 z = between(mate.pz, mate.z, partialTicks);
             } else continue;
-            boolean label = m.labels.value && !mate.label.isEmpty();
+            boolean label = m.labels.value;
             if (label) WorldLabels.label(mate.label, x, y, z, NametagColoursModule.teamColour(), labelSize);
             if (m.pointer.value) WorldLabels
                 .pointer(x, y, z, NametagColoursModule.teamColour(), labelSize, m.pointerSize.value / 100F, label);

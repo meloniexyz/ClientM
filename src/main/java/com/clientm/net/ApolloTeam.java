@@ -79,9 +79,17 @@ public final class ApolloTeam {
         return members;
     }
 
-    /** Whether the server has sent a team list in the last few seconds. */
+    /** Whether the server has sent a team list with someone on it in the last few seconds. */
     public static boolean active() {
-        return !members.isEmpty() && System.currentTimeMillis() - lastList < 5000;
+        return !members.isEmpty() && listed();
+    }
+
+    /**
+     * Whether the server has said who is on your team in the last few seconds, even if that is nobody. The list holds
+     * the near teammates too (without a place), so whoever is not on it is not a teammate in this world.
+     */
+    public static boolean listed() {
+        return System.currentTimeMillis() - lastList < 5000;
     }
 
     public static boolean isTeammate(UUID id) {
@@ -97,6 +105,7 @@ public final class ApolloTeam {
         // A new connection: what the last server sent is gone, and this one is told about the channel
         netHandler = handler;
         members = Collections.emptyMap();
+        lastList = 0;
         if (handler == null || mc.isSingleplayer()) return;
         ByteBuf names = Unpooled.wrappedBuffer(CHANNEL.getBytes(StandardCharsets.UTF_8));
         mc.getNetHandler()
