@@ -57,6 +57,7 @@
     "MixinNetHandlerPlayClient_ServerInfo",
     "MixinPlayerControllerMP_HitMarker",
     "MixinEntityRenderer_Zoom",
+    "MixinEntityRenderer_Fullbright",
     "MixinGuiNewChat_Chat",
     "MixinEntityRenderer_MotionBlur",
     "MixinKeyBinding_Hotkeys",
