@@ -125,6 +125,7 @@ public class ModuleManager {
         register(new com.clientm.module.impl.ServerInfoModule());
         register(new com.clientm.module.impl.HitMarkerModule());
         register(new com.clientm.module.impl.ZoomModule());
+        register(new com.clientm.module.impl.FullbrightModule());
         register(new com.clientm.module.impl.CrosshairModule());
         register(new com.clientm.module.impl.ChatModule());
         register(new com.clientm.module.impl.MotionBlurModule());

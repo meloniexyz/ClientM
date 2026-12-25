@@ -143,6 +143,11 @@ public class SmokeTest {
                 NametagsTest.start();
                 return;
             }
+            if ("fullbright".equals(System.getenv("CLIENTM_TOUR"))) {
+                t = 1000; // the Fullbright test takes over, and quits
+                FullbrightTest.start();
+                return;
+            }
             if ("aim".equals(System.getenv("CLIENTM_TOUR"))) {
                 t = 1000; // the aim test takes over, and quits
                 AimTest.start();

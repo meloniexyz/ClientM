@@ -13,6 +13,7 @@
     "MixinBlockRendererDispatcher_HideFoliage",
     "MixinEntityCrit2FX_NoClip",
     "MixinEntityRenderer",
+    "MixinEntityRenderer_Fullbright",
     "MixinKeyBinding_Hotkeys",
     "MixinKeyBinding_Modern",
     "MixinMinecraft_HeldKeys",

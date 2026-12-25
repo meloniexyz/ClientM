@@ -66,4 +66,6 @@ CLIENTM_TOUR=aim ./gradlew runClient -Pclientm.smoke
                                        # Hit Fix v3: turns and clicks between ticks, counts the hits the server gets
 CLIENTM_TOUR=nametags ./gradlew runClient -Pclientm.smoke
                                        # nametags with a faction line, sent the way Lunar's server plugin does
+CLIENTM_TOUR=fullbright ./gradlew runClient -Pclientm.smoke
+                                       # Fullbright: a closed room at night with the module off, on and off again
 ```
