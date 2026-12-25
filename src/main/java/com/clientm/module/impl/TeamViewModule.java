@@ -19,6 +19,7 @@ import org.lwjgl.opengl.GL11;
 import com.clientm.module.Category;
 import com.clientm.module.Module;
 import com.clientm.net.ApolloTeam;
+import com.clientm.render.NametagLines;
 import com.clientm.render.WorldLabels;
 import com.clientm.setting.BoolSetting;
 import com.clientm.setting.InfoSetting;
@@ -79,7 +80,11 @@ public class TeamViewModule extends Module {
                 "lunar",
                 "Team positions from server",
                 () -> ApolloTeam.active() ? "Yes, at any distance" : "No, only nearby players"));
-        add(new InfoSetting("how", "Who is a teammate", () -> ApolloTeam.listed() ? "Server's team list" : "Name colour (Nametag Colours)"));
+        add(
+            new InfoSetting(
+                "how",
+                "Who is a teammate",
+                () -> ApolloTeam.listed() ? "Server's team list" : "Name colour (Nametag Colours)"));
     }
 
     @Override
@@ -112,8 +117,10 @@ public class TeamViewModule extends Module {
             EntityPlayer p = (EntityPlayer) o;
             if (p == mc.thePlayer || p.isDead) continue;
             UUID id = id(p);
-            if (lunar ? !ApolloTeam.isTeammate(id)
-                : NametagColoursModule.relation(p) != NametagColoursModule.Relation.TEAM) {
+            if (
+                lunar ? !ApolloTeam.isTeammate(id)
+                    : NametagColoursModule.relation(p) != NametagColoursModule.Relation.TEAM
+            ) {
                 // Here and no longer a teammate: no arrow to where they were last seen as one
                 mates.remove(id);
                 continue;
@@ -206,7 +213,7 @@ public class TeamViewModule extends Module {
             if (p != null) {
                 if (p.isDead || p.worldObj != mc.theWorld) continue;
                 x = between(p.lastTickPosX, p.posX, partialTicks);
-                y = between(p.lastTickPosY, p.posY, partialTicks) + p.height + 0.8;
+                y = between(p.lastTickPosY, p.posY, partialTicks) + p.height + 0.8 + NametagLines.height(p);
                 z = between(p.lastTickPosZ, p.posZ, partialTicks);
             } else if (mate.remote) {
                 x = between(mate.px, mate.x, partialTicks);

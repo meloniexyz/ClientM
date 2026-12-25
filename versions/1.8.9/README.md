@@ -64,4 +64,6 @@ CLIENTM_TOUR=animations ./gradlew runClient -Pclientm.smoke
                                        # 1.7 Animations: held items and poses, each with the module off and on
 CLIENTM_TOUR=aim ./gradlew runClient -Pclientm.smoke
                                        # Hit Fix v3: turns and clicks between ticks, counts the hits the server gets
+CLIENTM_TOUR=nametags ./gradlew runClient -Pclientm.smoke
+                                       # nametags with a faction line, sent the way Lunar's server plugin does
 ```
