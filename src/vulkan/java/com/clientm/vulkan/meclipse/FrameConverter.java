@@ -98,6 +98,50 @@ final class FrameConverter {
         + "}\n";
     private static final int PUSH = 112;
 
+    /**
+     * The same for the usual case, a picture that keeps its size: every pixel is read as it is, with nothing decided
+     * per pixel. What the settings decide is put in front of it (see {@link #fastShader}).
+     */
+    private static final String FAST = "layout(local_size_x = 8, local_size_y = 8) in;\n"
+        + "layout(binding = 0) uniform sampler2D src;\n"
+        + "layout(std430, binding = 1) writeonly buffer Out { uint o[]; };\n"
+        + "layout(push_constant) uniform P {\n"
+        + "  vec4 rect; ivec2 coded; ivec2 size; int flip; int yuv444; int full; int bt601; int taps; int nearest;\n"
+        + "  float curve; float unused; vec4 red; vec4 green; vec4 blue; };\n"
+        + "vec3 at(ivec2 p) {\n"
+        + "  vec3 c = texelFetch(src, min(p, size - 1), 0).rgb;\n"
+        + "  if (!GRADE) return c;\n"
+        + "  vec4 q = vec4(pow(c, vec3(curve)), 1);\n"
+        + "  return clamp(vec3(dot(red, q), dot(green, q), dot(blue, q)), 0.0, 1.0);\n"
+        + "}\n"
+        + "vec2 uv(vec3 c) { return (c.br - dot(c, K)) * UV; }\n"
+        + "void main() {\n"
+        + "  ivec2 b = ivec2(gl_GlobalInvocationID.xy) * ivec2(4, 2);\n"
+        + "  if (b.x >= coded.x || b.y >= coded.y) return;\n"
+        + "  vec3 a0 = at(b), a1 = at(b + ivec2(1, 0)), a2 = at(b + ivec2(2, 0)), a3 = at(b + ivec2(3, 0));\n"
+        + "  vec3 b0 = at(b + ivec2(0, 1)), b1 = at(b + ivec2(1, 1)), b2 = at(b + ivec2(2, 1)), b3 = at(b + ivec2(3, 1));\n"
+        + "  int line = coded.x / 4, i = b.y * line + b.x / 4;\n"
+        + "  o[i] = packUnorm4x8(vec4(dot(a0, K), dot(a1, K), dot(a2, K), dot(a3, K)) * Y + Y0);\n"
+        + "  o[i + line] = packUnorm4x8(vec4(dot(b0, K), dot(b1, K), dot(b2, K), dot(b3, K)) * Y + Y0);\n"
+        + "  o[coded.x * coded.y / 4 + b.y / 2 * line + b.x / 4] = packUnorm4x8(\n"
+        + "    vec4(uv((a0 + a1 + b0 + b1) * 0.25), uv((a2 + a3 + b2 + b3) * 0.25)) + 128.0 / 255.0);\n"
+        + "}\n";
+
+    /** What the settings decide, as constants, and {@link #FAST}. */
+    static String fastShader(VideoEncoder.Config c, boolean graded) {
+        String chroma = c.fullRange ? "1.0" : "(224.0 / 255.0)";
+        return "#version 450\n" + "const bool GRADE = "
+            + graded
+            + ";\n"
+            + (c.bt601 ? "const vec3 K = vec3(0.299, 0.587, 0.114);\nconst vec2 UV = " + chroma + " / vec2(1.772, 1.402);\n"
+                : "const vec3 K = vec3(0.2126, 0.7152, 0.0722);\nconst vec2 UV = " + chroma + " / vec2(1.8556, 1.5748);\n")
+            + (c.fullRange ? "const float Y = 1.0, Y0 = 0.0;\n" : "const float Y = 219.0 / 255.0, Y0 = 16.0 / 255.0;\n")
+            + FAST;
+    }
+
+    /** CLIENTM_ME_FAST=0 always takes the general shader. */
+    private static final boolean FAST_OFF = "0".equals(System.getenv("CLIENTM_ME_FAST"));
+
     private final VkDevice device;
     private final PictureEncoder encoder;
     private final VideoEncoder.Config config;
@@ -105,7 +149,8 @@ final class FrameConverter {
     /** 0: smooth, 1: area (best when shrinking), 2: sharp pixels. */
     private final int filter;
     private final float[] grade;
-    private long setLayout, layout, pipeline, sampler, buffer, memory;
+    private long setLayout, layout, pipeline, fast, sampler;
+    private long buffer, memory;
     private final long bufferSize;
 
     /** @param canvasWidth the shape the game's picture is fitted into; 0 for the picture's own */
@@ -167,20 +212,8 @@ final class FrameConverter {
                     null,
                     p));
             layout = p.get(0);
-            long module = compile(stack);
-            VkComputePipelineCreateInfo.Buffer info = VkComputePipelineCreateInfo.calloc(1, stack);
-            info.get(0)
-                .sType$Default()
-                .layout(layout)
-                .stage()
-                .sType$Default()
-                .stage(VK_SHADER_STAGE_COMPUTE_BIT)
-                .module(module)
-                .pName(stack.UTF8("main"));
-            int made = vkCreateComputePipelines(device, VK_NULL_HANDLE, info, null, p);
-            vkDestroyShaderModule(device, module, null);
-            check(made);
-            pipeline = p.get(0);
+            pipeline = pipeline(stack, SHADER);
+            if (!FAST_OFF && !config.yuv444) fast = pipeline(stack, fastShader(config, grade[0] != 0));
             check(
                 vkCreateSampler(
                     device,
@@ -194,40 +227,63 @@ final class FrameConverter {
                     null,
                     p));
             sampler = p.get(0);
-            check(
-                vkCreateBuffer(
-                    device,
-                    VkBufferCreateInfo.calloc(stack)
-                        .sType$Default()
-                        .size(bufferSize)
-                        .usage(VK_BUFFER_USAGE_STORAGE_BUFFER_BIT | VK_BUFFER_USAGE_TRANSFER_SRC_BIT),
-                    null,
-                    p));
-            buffer = p.get(0);
-            VkMemoryRequirements needs = VkMemoryRequirements.malloc(stack);
-            vkGetBufferMemoryRequirements(device, buffer, needs);
-            VkPhysicalDeviceMemoryProperties types = VkPhysicalDeviceMemoryProperties.calloc(stack);
-            vkGetPhysicalDeviceMemoryProperties(gpu, types);
-            int type = 0;
-            while (type < types.memoryTypeCount()
-                && ((needs.memoryTypeBits() & 1 << type) == 0 || (types.memoryTypes(type)
-                    .propertyFlags() & VK_MEMORY_PROPERTY_DEVICE_LOCAL_BIT) == 0))
-                type++;
-            check(
-                vkAllocateMemory(
-                    device,
-                    VkMemoryAllocateInfo.calloc(stack)
-                        .sType$Default()
-                        .allocationSize(needs.size())
-                        .memoryTypeIndex(type),
-                    null,
-                    p));
-            memory = p.get(0);
-            check(vkBindBufferMemory(device, buffer, memory, 0));
+            createBuffer(gpu, stack);
         }
     }
 
-    private long compile(MemoryStack stack) {
+    private void createBuffer(VkPhysicalDevice gpu, MemoryStack stack) {
+        LongBuffer p = stack.mallocLong(1);
+        check(
+            vkCreateBuffer(
+                device,
+                VkBufferCreateInfo.calloc(stack)
+                    .sType$Default()
+                    .size(bufferSize)
+                    .usage(VK_BUFFER_USAGE_STORAGE_BUFFER_BIT | VK_BUFFER_USAGE_TRANSFER_SRC_BIT),
+                null,
+                p));
+        buffer = p.get(0);
+        VkMemoryRequirements needs = VkMemoryRequirements.malloc(stack);
+        vkGetBufferMemoryRequirements(device, buffer, needs);
+        VkPhysicalDeviceMemoryProperties types = VkPhysicalDeviceMemoryProperties.calloc(stack);
+        vkGetPhysicalDeviceMemoryProperties(gpu, types);
+        int type = 0;
+        while (type < types.memoryTypeCount()
+            && ((needs.memoryTypeBits() & 1 << type) == 0 || (types.memoryTypes(type)
+                .propertyFlags() & VK_MEMORY_PROPERTY_DEVICE_LOCAL_BIT) == 0))
+            type++;
+        check(
+            vkAllocateMemory(
+                device,
+                VkMemoryAllocateInfo.calloc(stack)
+                    .sType$Default()
+                    .allocationSize(needs.size())
+                    .memoryTypeIndex(type),
+                null,
+                p));
+        memory = p.get(0);
+        check(vkBindBufferMemory(device, buffer, memory, 0));
+    }
+
+    private long pipeline(MemoryStack stack, String shader) {
+        LongBuffer p = stack.mallocLong(1);
+        long module = compile(stack, shader);
+        VkComputePipelineCreateInfo.Buffer info = VkComputePipelineCreateInfo.calloc(1, stack);
+        info.get(0)
+            .sType$Default()
+            .layout(layout)
+            .stage()
+            .sType$Default()
+            .stage(VK_SHADER_STAGE_COMPUTE_BIT)
+            .module(module)
+            .pName(stack.UTF8("main"));
+        int made = vkCreateComputePipelines(device, VK_NULL_HANDLE, info, null, p);
+        vkDestroyShaderModule(device, module, null);
+        check(made);
+        return p.get(0);
+    }
+
+    private long compile(MemoryStack stack, String shader) {
         long compiler = Shaderc.shaderc_compiler_initialize();
         long options = Shaderc.shaderc_compile_options_initialize();
         Shaderc.shaderc_compile_options_set_optimization_level(options, Shaderc.shaderc_optimization_level_performance);
@@ -237,7 +293,7 @@ final class FrameConverter {
             Shaderc.shaderc_env_version_vulkan_1_3);
         long result = Shaderc.shaderc_compile_into_spv(
             compiler,
-            SHADER,
+            shader,
             Shaderc.shaderc_compute_shader,
             "meclipse.comp",
             "main",
@@ -270,6 +326,11 @@ final class FrameConverter {
      * @param topDown false when its first row is the bottom one, as in OpenGL
      */
     void record(VkCommandBuffer cmd, long view, int width, int height, boolean topDown, int input) {
+        boolean same = fast != 0 && topDown
+            && width == config.width
+            && height == config.height
+            && (canvasWidth == 0 || canvasWidth == width)
+            && (canvasHeight == 0 || canvasHeight == height);
         try (MemoryStack stack = stackPush()) {
             barrier(
                 stack,
@@ -278,7 +339,7 @@ final class FrameConverter {
                 VK_ACCESS_MEMORY_WRITE_BIT,
                 VK_PIPELINE_STAGE_COMPUTE_SHADER_BIT,
                 VK_ACCESS_SHADER_READ_BIT | VK_ACCESS_SHADER_WRITE_BIT);
-            vkCmdBindPipeline(cmd, VK_PIPELINE_BIND_POINT_COMPUTE, pipeline);
+            vkCmdBindPipeline(cmd, VK_PIPELINE_BIND_POINT_COMPUTE, same ? fast : pipeline);
             VkWriteDescriptorSet.Buffer writes = VkWriteDescriptorSet.calloc(2, stack);
             VkDescriptorImageInfo.Buffer image = VkDescriptorImageInfo.calloc(1, stack);
             image.get(0)
@@ -308,8 +369,8 @@ final class FrameConverter {
                 cmd,
                 VK_PIPELINE_STAGE_COMPUTE_SHADER_BIT,
                 VK_ACCESS_SHADER_WRITE_BIT,
-                VK_PIPELINE_STAGE_ALL_COMMANDS_BIT,
-                VK_ACCESS_MEMORY_READ_BIT | VK_ACCESS_MEMORY_WRITE_BIT);
+                VK_PIPELINE_STAGE_TRANSFER_BIT,
+                VK_ACCESS_TRANSFER_READ_BIT);
 
             encoder.fill(stack, cmd, buffer, input);
         }
@@ -380,6 +441,7 @@ final class FrameConverter {
 
     void destroy() {
         vkDestroyPipeline(device, pipeline, null);
+        vkDestroyPipeline(device, fast, null);
         vkDestroyPipelineLayout(device, layout, null);
         vkDestroyDescriptorSetLayout(device, setLayout, null);
         vkDestroySampler(device, sampler, null);

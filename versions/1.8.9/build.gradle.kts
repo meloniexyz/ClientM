@@ -45,6 +45,7 @@ loom {
         getByName("client").programArgs("--tweakClass", "org.spongepowered.asm.launch.MixinTweaker")
         // Debug: ./gradlew runClient -Pclientm.smoke opens a test world, screenshots the HUD and quits.
         if (project.hasProperty("clientm.smoke")) getByName("client").property("clientm.smoke", "true")
+        if (project.hasProperty("clientm.bench")) getByName("client").property("clientm.bench", "true")
     }
     forge {
         pack200Provider.set(dev.architectury.pack200.java.Pack200Adapter())
@@ -78,7 +79,6 @@ val notShared = listOf(
     "com/clientm/render/ChunkSafetyNet.java",
     "com/clientm/render/GlFastFrame.java",    // Angelica on OpenGL
     "com/clientm/render/GlHudPaste.java",
-    "com/clientm/render/EntityCulling.java",
     "com/clientm/render/LightBudget.java",
     "com/clientm/render/GlShaderWarmup.java",
     "com/clientm/render/ThreadSwap.java",
