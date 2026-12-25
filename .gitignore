@@ -105,3 +105,6 @@ layout.json
 
 # Prism Launcher instance pack (built locally)
 ClientM-Prism-*.zip
+
+# The launcher's icon lives in a folder named build; without it the installer gets Electron's logo
+!launcher/build/
