@@ -33,7 +33,7 @@ Before compiling, the shared sources go through a small preprocessor (`preproces
 
 - Vulkan renderer, HUD caching, lazy chunks, chunk loading, frame submit, custom skies, borderless fullscreen: these
   drive Angelica, lwjgl3ify or MCPatcher, which are 1.7.10 only.
-- Hit Fix: 1.8 already handles packets every frame.
+- Hit Fix v1: 1.8 already handles packets every frame. The menu lists it as already in the game.
 - Nametag Cache: its baked name pictures come out blank on 1.8.9; left out until that is fixed. Vanilla nametags work.
 
 ## Only on 1.8.9
@@ -41,6 +41,14 @@ Before compiling, the shared sources go through a small preprocessor (`preproces
 - 1.7 Animations (`OldAnimationsModule`, `OldItemTransforms`, the `*_OldAnimations` mixins): block hitting, held item
   positions, item switching, sneaking camera, hurt tilt and armour flash as in 1.7.10. Visual only: it sends no packets, so mining
   while using an item and hits during 1.8's miss delay stay as they are in 1.8.
+- Hit Fix v2 (`MixinMinecraft_HitDelay`): a missed click no longer blocks the next ones for up to 10 ticks.
+- Hit Fix v3 (`MixinEntityLivingBase_AimDelay`): clicks are checked against where you look now. 1.8 used the head's yaw from the last
+  tick for left and right; 1.7 has no such delay.
+- Hit Fix v4 and v5 (`FreshAim`, `HotkeyOrder`) are in the shared code and work on both versions.
+- Raw Mouse Input (`RawMouse`, `MixinMouseHelper_RawMouse`): mouse movement from Windows' raw input through JInput. Off
+  by default. On 1.7.10 lwjgl3ify reads the mouse this way already.
+- Modern key handling (`MixinKeyBinding_Modern`, `MixinMinecraft_HeldKeys`): one key can trigger several actions, and
+  keys still held when a screen closes keep working. 1.7.10 gets both from Hodgepodge.
 
 ## Building and testing
 
@@ -54,4 +62,6 @@ CLIENTM_TOUR=effects ./gradlew runClient -Pclientm.smoke
                                        # pass/fail report in the log (1.7.10: CLIENTM_TOUR=effects, runClient25)
 CLIENTM_TOUR=animations ./gradlew runClient -Pclientm.smoke
                                        # 1.7 Animations: held items and poses, each with the module off and on
+CLIENTM_TOUR=aim ./gradlew runClient -Pclientm.smoke
+                                       # Hit Fix v3: turns and clicks between ticks, counts the hits the server gets
 ```

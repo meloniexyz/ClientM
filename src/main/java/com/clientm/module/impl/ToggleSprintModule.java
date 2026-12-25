@@ -1,5 +1,7 @@
 package com.clientm.module.impl;
 
+import java.lang.reflect.Field;
+
 import net.minecraft.client.gui.FontRenderer;
 import net.minecraft.client.settings.KeyBinding;
 
@@ -9,6 +11,8 @@ import com.clientm.module.Category;
 import com.clientm.module.HudModule;
 import com.clientm.setting.BoolSetting;
 
+import cpw.mods.fml.relauncher.ReflectionHelper;
+
 /** Tap the sprint key once to keep sprinting, tap again to stop. With "Always sprint" no key press is needed. */
 public class ToggleSprintModule extends HudModule {
 
@@ -17,6 +21,9 @@ public class ToggleSprintModule extends HudModule {
 
     private final BoolSetting always = add(new BoolSetting("always", "Always sprint", false));
     private final BoolSetting showText = add(new BoolSetting("showText", "Show status text", true));
+
+    /** KeyBinding.pressed: setKeyBindState would also hold down everything else bound to the same key. */
+    private static final Field PRESSED = ReflectionHelper.findField(KeyBinding.class, "pressed", "field_74513_e");
 
     private boolean toggled;
     private boolean wasDown;
@@ -51,11 +58,19 @@ public class ToggleSprintModule extends HudModule {
         if (down && !wasDown && mc.currentScreen == null && !always.value) toggled = !toggled;
         wasDown = down;
         if (sprinting()) {
-            KeyBinding.setKeyBindState(code, true);
+            hold(true);
             forced = true;
         } else if (forced) {
-            KeyBinding.setKeyBindState(code, down);
+            hold(down);
             forced = false;
+        }
+    }
+
+    private void hold(boolean down) {
+        try {
+            PRESSED.setBoolean(mc.gameSettings.keyBindSprint, down);
+        } catch (IllegalAccessException e) {
+            throw new IllegalStateException(e); // findField made it accessible
         }
     }
 
@@ -64,7 +79,7 @@ public class ToggleSprintModule extends HudModule {
         toggled = false;
         if (forced) {
             int code = mc.gameSettings.keyBindSprint.getKeyCode();
-            if (code > 0) KeyBinding.setKeyBindState(code, Keyboard.isKeyDown(code));
+            if (code > 0) hold(Keyboard.isKeyDown(code));
             forced = false;
         }
     }

@@ -18,6 +18,11 @@ public abstract class MixinKeyBinding_Hotkeys {
         Hotkeys.pressed(keyCode);
     }
 
+    @Inject(method = "setKeyBindState", at = @At("HEAD"))
+    private static void clientm$letGo(int keyCode, boolean pressed, CallbackInfo ci) {
+        if (!pressed) Hotkeys.released(keyCode);
+    }
+
     @Inject(method = "unPressAllKeys", at = @At("HEAD"))
     private static void clientm$released(CallbackInfo ci) {
         Hotkeys.clear();

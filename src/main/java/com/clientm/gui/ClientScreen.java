@@ -17,11 +17,13 @@ import com.clientm.compat.PerformancePreset;
 import com.clientm.module.Category;
 import com.clientm.module.HudModule;
 import com.clientm.module.Module;
+import com.clientm.module.impl.HitFixModule;
 import com.clientm.module.impl.KangetsuLyricsModule;
 import com.clientm.module.impl.MeClipseModule;
 import com.clientm.setting.ActionSetting;
 import com.clientm.setting.BoolSetting;
 import com.clientm.setting.ChoiceSetting;
+import com.clientm.setting.DetailLine;
 import com.clientm.setting.InfoSetting;
 import com.clientm.setting.IntSetting;
 import com.clientm.setting.KeySetting;
@@ -96,6 +98,8 @@ public class ClientScreen extends GuiScreen {
     private HudModule dragging;
     private int dragOffX, dragOffY;
     private IntSetting sliding;
+    /** Hit Fix's rows; made again after each click on them, which may open or close details. */
+    private List<Setting> hitFixRows;
     /** The key setting waiting for a key, if any. */
     private KeySetting binding;
     /** The Kangetsu Lyrics slider being dragged, if any. */
@@ -130,6 +134,7 @@ public class ClientScreen extends GuiScreen {
             if (selected == null) selected = ClientM.modules.all()
                 .get(0);
         }
+        hitFixRows = null; // the font or the room may have changed
         if (openedAt == 0) openedAt = System.currentTimeMillis();
         filter();
     }
@@ -285,6 +290,10 @@ public class ClientScreen extends GuiScreen {
 
     /** The open mod's settings; MeClipse's are split over its tabs. */
     private List<Setting> settings() {
+        if (selected instanceof HitFixModule) {
+            if (hitFixRows == null) hitFixRows = ((HitFixModule) selected).rows(f::width, mw - 18);
+            return hitFixRows;
+        }
         return selected instanceof MeClipseModule ? ((MeClipseModule) selected).tab(recorderTab) : selected.settings;
     }
 
@@ -552,6 +561,7 @@ public class ClientScreen extends GuiScreen {
         int extra = extraRows();
         int rows = rowCount();
         int lw = mw;
+        boolean versions = selected instanceof HitFixModule; // names stand out from the line under them
         List<Object> lyrics = selected instanceof KangetsuLyricsModule ? KangetsuLyricsModule.layout() : null;
         if (rows == 0) text("No options", mx + 6, bodyY + 5, TEXT_3);
         for (int i = 0; i < rows; i++) {
@@ -576,7 +586,7 @@ public class ClientScreen extends GuiScreen {
             }
             Setting s = settings().get(i - extra);
             if (s instanceof BoolSetting) {
-                text(f.trim(s.name, lw - 40), mx + 6, y + 5, TEXT);
+                (versions ? bold : f).draw(f.trim(s.name, lw - 40), mx + 6, y + 5, TEXT);
                 toggle(right - 24, y + 4, ((BoolSetting) s).value);
             } else if (s instanceof ChoiceSetting) {
                 // "< Label >" selector
@@ -587,8 +597,10 @@ public class ClientScreen extends GuiScreen {
                 text("<", x + 5, y + 4, TEXT_2);
                 text(">", x + SLIDER_W - 5 - f.width(">"), y + 4, TEXT_2);
                 centred(c.label(), x, y + 2, SLIDER_W, 12, TEXT);
+            } else if (s instanceof DetailLine) {
+                text(s.name, mx + 12, y + 5, TEXT_3);
             } else if (s instanceof InfoSetting) {
-                text(s.name, mx + 6, y + 5, TEXT);
+                (versions ? bold : f).draw(s.name, mx + 6, y + 5, TEXT);
                 String v = f.trim(((InfoSetting) s).text.get(), lw - 24 - f.width(s.name));
                 text(v, right - 6 - f.width(v), y + 5, TEXT_2);
             } else if (s instanceof TextFieldSetting) {
@@ -623,7 +635,7 @@ public class ClientScreen extends GuiScreen {
             } else if (s instanceof ActionSetting) {
                 ActionSetting a = (ActionSetting) s;
                 int bw = f.width(a.button) + 12;
-                text(f.trim(a.name, lw - bw - 16), mx + 6, y + 5, TEXT);
+                text(f.trim(a.name, lw - bw - 16), mx + 6, y + 5, versions ? TEXT_2 : TEXT);
                 round(right - 6 - bw, y + 2, bw, 12, 2, hover && mouseX >= right - 6 - bw ? ACCENT : SWITCH_OFF);
                 centred(a.button, right - 6 - bw, y + 2, bw, 12, TEXT);
             } else if (s instanceof KeySetting) {
@@ -962,6 +974,8 @@ public class ClientScreen extends GuiScreen {
         } else if (s instanceof ActionSetting) {
             ActionSetting a = (ActionSetting) s;
             if (mouseX >= right - 18 - f.width(a.button)) a.action.run();
+            hitFixRows = null;
+            clampScroll();
         } else if (s instanceof KeySetting) {
             binding = (KeySetting) s;
         }

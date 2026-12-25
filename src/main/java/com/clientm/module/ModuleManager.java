@@ -91,7 +91,8 @@ public class ModuleManager {
         // $$ register(new TexturedBackgroundsModule());
         // $$ register(new ClearGlassModule());
         // $$ register(new CentredInventoryModule());
-        // $$ register(new com.clientm.module.impl.HitDelayModule());
+        // $$ register(new com.clientm.module.impl.HitFixModule());
+        // $$ register(new com.clientm.module.impl.RawMouseModule());
         // $$ // Nametag Cache is left out: its baked name images come out blank on 1.8.9 (to be fixed).
         // $$ register(new LightCacheModule());
         // $$ register(new com.clientm.module.impl.FastDrawingModule());
@@ -427,6 +428,7 @@ public class ModuleManager {
         try (Reader r = Files.newBufferedReader(configFile.toPath(), StandardCharsets.UTF_8)) {
             JsonObject root = new JsonParser().parse(r)
                 .getAsJsonObject();
+            com.clientm.module.impl.HitFixModule.migrate(root);
             for (Module m : all) {
                 if (!root.has(m.id)) continue;
                 JsonObject o = root.getAsJsonObject(m.id);
