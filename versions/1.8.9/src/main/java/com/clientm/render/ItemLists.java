@@ -47,6 +47,8 @@ public final class ItemLists {
 
     private static final IdentityHashMap<IBakedModel, Entry> entries = new IdentityHashMap<>();
     private static boolean recording;
+    /** How many lists were made, for the benchmark. */
+    public static int made;
 
     private ItemLists() {}
 
@@ -79,6 +81,7 @@ public final class ItemLists {
             int list = GL11.glGenLists(1);
             if (list == 0) return false;
             e.lists[at] = list;
+            made++;
             recording = true;
             GL11.glNewList(list, GL11.GL_COMPILE);
             try {

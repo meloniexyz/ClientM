@@ -78,6 +78,8 @@ public final class TextLists {
     private static final LinkedHashMap<Key, Entry> entries = new LinkedHashMap<>(256, 0.75f, true);
     private static final Key asking = new Key();
     private static boolean recording;
+    /** How many lists were made, for the benchmark. */
+    public static int made;
 
     private TextLists() {}
 
@@ -140,6 +142,7 @@ public final class TextLists {
             GlStateManager.resetColor();
         }
         e.list = list;
+        made++;
         return true;
     }
 

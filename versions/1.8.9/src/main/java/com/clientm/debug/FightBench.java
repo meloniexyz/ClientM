@@ -21,13 +21,15 @@ import net.minecraftforge.fml.common.eventhandler.SubscribeEvent;
 import net.minecraftforge.fml.common.gameevent.TickEvent;
 
 import com.clientm.ClientM;
+import com.clientm.render.ItemLists;
+import com.clientm.render.TextLists;
 import com.mojang.authlib.GameProfile;
 
 /**
  * Debug only: -Dclientm.smoke=true -Dclientm.bench=true with CLIENTM_TOUR=benchfight, as on 1.7.10. Eight players in
  * enchanted diamond armour around the camera, which turns once in CLIENTM_BENCH_SECONDS (20), with a scoreboard, chat
  * and a full hotbar. The result goes to the log and to clientm-bench.txt. CLIENTM_FIGHT_SHOT=1 saves pictures of a
- * fixed view instead of measuring.
+ * fixed view instead of measuring. The slowest frames go to clientm-slow.txt, with what happened in each.
  */
 public final class FightBench {
 
@@ -41,6 +43,11 @@ public final class FightBench {
     private static long last, began;
     private static int[] nanos = new int[1 << 20];
     private static int frames;
+    private static final java.lang.management.GarbageCollectorMXBean[] collectors = java.lang.management.ManagementFactory
+        .getGarbageCollectorMXBeans()
+        .toArray(new java.lang.management.GarbageCollectorMXBean[0]);
+    /** At the end of each frame: ticks, milliseconds of garbage collection and lists made, all counted from the start. */
+    private static final int[] ticks = new int[1 << 20], gc = new int[1 << 20], lists = new int[1 << 20];
 
     private FightBench() {}
 
@@ -103,7 +110,14 @@ public final class FightBench {
         Minecraft mc = Minecraft.getMinecraft();
         long now = System.nanoTime();
         if (last == 0) began = now;
-        else if (frames < nanos.length) nanos[frames++] = (int) (now - last);
+        else if (frames < nanos.length) {
+            ticks[frames] = t;
+            long ms = 0;
+            for (java.lang.management.GarbageCollectorMXBean c : collectors) ms += c.getCollectionTime();
+            gc[frames] = (int) ms;
+            lists[frames] = TextLists.made + ItemLists.made;
+            nanos[frames++] = (int) (now - last);
+        }
         last = now;
         double secs = (now - began) / 1e9;
         if (mc.thePlayer == null) return;
@@ -130,10 +144,35 @@ public final class FightBench {
                 (line + System.lineSeparator()).getBytes(StandardCharsets.UTF_8),
                 StandardOpenOption.CREATE,
                 StandardOpenOption.APPEND);
+            writeSlow(new java.io.File(mc.mcDataDir, "clientm-slow.txt"), sorted, line);
         } catch (java.io.IOException e) {
             ClientM.LOG.error("Could not write the benchmark result", e);
         }
         mc.shutdown();
+    }
+
+    /** The slowest 1% of the frames, in the order they came. */
+    private static void writeSlow(java.io.File file, int[] sorted, String title) throws java.io.IOException {
+        int limit = sorted[sorted.length - Math.max(1, sorted.length / 100)];
+        List<String> out = new ArrayList<>();
+        out.add(title);
+        out.add("second   ms     ticks in it  tick%40  gc ms  lists made");
+        double at = 0;
+        for (int i = 0; i < frames; i++) {
+            at += nanos[i] / 1e9;
+            if (i == 0 || nanos[i] < limit) continue;
+            out.add(
+                String.format(
+                    Locale.ROOT,
+                    "%6.2f %6.2f %8d %10d %8d %8d",
+                    at,
+                    nanos[i] / 1e6,
+                    ticks[i] - ticks[i - 1],
+                    ticks[i] % 40,
+                    gc[i] - gc[i - 1],
+                    lists[i] - lists[i - 1]));
+        }
+        Files.write(file.toPath(), out, StandardCharsets.UTF_8, StandardOpenOption.CREATE, StandardOpenOption.APPEND);
     }
 
     /** FPS of the slowest share of frames. */
