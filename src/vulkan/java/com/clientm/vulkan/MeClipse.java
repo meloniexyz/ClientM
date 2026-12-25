@@ -151,6 +151,7 @@ public final class MeClipse {
             d.queueFamily(),
             d.encoder() == null ? d.queueFamily() : d.encoder().family,
             s.cpu ? -1 : d.encoder().copyFamily,
+            s.cpu ? -1 : d.encoder().computeFamily,
             VulkanDevice.DEVICE_LOCK,
             s,
             record,
