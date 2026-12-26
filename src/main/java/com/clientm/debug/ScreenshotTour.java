@@ -68,6 +68,10 @@ public final class ScreenshotTour {
             clientMenuTour();
             return;
         }
+        if ("fullbright".equals(System.getenv("CLIENTM_TOUR"))) {
+            clientMenuTour();
+            return;
+        }
         if ("menus".equals(System.getenv("CLIENTM_TOUR"))) {
             menusTour();
             return;
@@ -179,7 +183,10 @@ public final class ScreenshotTour {
 
     private int inWorldTicks;
 
-    /** CLIENTM_TOUR=clientmenu: makes a flat creative world, opens the ClientM menu in it, photographs it, quits. */
+    /**
+     * CLIENTM_TOUR=clientmenu: makes a flat creative world, opens the ClientM menu in it, photographs it, quits.
+     * CLIENTM_TOUR=fullbright: hands the same kind of world to FullbrightTest.
+     */
     private void clientMenuTour() {
         if (mc.thePlayer == null) {
             if (!launched && mc.currentScreen instanceof com.clientm.gui.ClientMainMenu && ++menuTicks > 20) {
@@ -198,6 +205,10 @@ public final class ScreenshotTour {
             return;
         }
         inWorldTicks++;
+        if ("fullbright".equals(System.getenv("CLIENTM_TOUR"))) {
+            if (inWorldTicks == 120) FullbrightTest.start();
+            return;
+        }
         if (inWorldTicks == 120) mc.displayGuiScreen(new com.clientm.gui.ClientScreen());
         if (inWorldTicks == 135) shot("clientmenu-0-grid");
         if (inWorldTicks == 140) mc.shutdown();

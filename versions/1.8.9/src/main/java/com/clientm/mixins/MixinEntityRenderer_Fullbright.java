@@ -13,9 +13,10 @@ import org.spongepowered.asm.mixin.injection.callback.CallbackInfo;
 import com.clientm.module.impl.FullbrightModule;
 
 /**
- * Fullbright: uploads a white lightmap before the game gets to its own. The game rebuilds the lightmap once a tick,
- * at the start of renderWorld, and only while lightmapUpdateNeeded is set; clearing it here skips that, along
- * with the resource pack lightmaps OptiFine adds to updateLightmap. Switched off, the next tick puts the normal one back.
+ * Fullbright: brightens the lightmap. The game rebuilds it once a tick, first thing in renderWorld, while
+ * lightmapUpdateNeeded is set. This has it rebuilt just before that (with the resource pack lightmaps OptiFine adds to
+ * updateLightmap), then brightens and uploads the result; the game then finds nothing left to do. Switched off, the next
+ * tick puts the normal one back.
  */
 @Mixin(EntityRenderer.class)
 public abstract class MixinEntityRenderer_Fullbright {
@@ -31,9 +32,14 @@ public abstract class MixinEntityRenderer_Fullbright {
     @Shadow
     private boolean lightmapUpdateNeeded;
 
+    @Shadow
+    protected abstract void updateLightmap(float partialTicks);
+
     @Inject(method = "renderWorld", at = @At("HEAD"))
     private void clientm$fullbright(float partialTicks, long finishTime, CallbackInfo ci) {
-        if (!lightmapUpdateNeeded || !FullbrightModule.fill(lightmapColors)) return;
+        if (!lightmapUpdateNeeded || !FullbrightModule.active()) return;
+        updateLightmap(partialTicks);
+        FullbrightModule.brighten(lightmapColors);
         lightmapTexture.updateDynamicTexture();
         lightmapUpdateNeeded = false;
     }
