@@ -21,6 +21,10 @@ import com.clientm.ClientM;
 import com.clientm.module.Module;
 import com.clientm.module.impl.TeamViewModule;
 import com.clientm.net.ApolloTeam;
+import com.clientm.render.PointerShape;
+import com.clientm.setting.ChoiceSetting;
+import com.clientm.setting.IntSetting;
+import com.clientm.setting.Setting;
 import com.mojang.authlib.GameProfile;
 
 /**
@@ -28,7 +32,8 @@ import com.mojang.authlib.GameProfile;
  * this client only. An enemy (red) stands close by, right in front of a far teammate and a far stranger, whose names
  * the pretend server both colours green. Logs PASS or FAIL for: name colours alone; a team list from Lunar's plugin
  * that leaves the stranger out; an empty list; no list any more; the teammate turning into an enemy. Saves
- * screenshots/teamview-colours.png and teamview-list.png, and quits.
+ * screenshots/teamview-colours.png and teamview-list.png, then teamview-pointer-0.png and on, one for each pointer
+ * style on teammates near, further and far, and teamview-pointer-zoom.png, and quits.
  */
 public final class TeamViewTest {
 
@@ -78,8 +83,28 @@ public final class TeamViewTest {
         else if (ticks == 241) team("cmEnemy", "\u00a7c", "Mate_Far");
         else if (ticks == 245) {
             check("teammate turned enemy", "Green_Stranger");
-            mc.shutdown();
+            ClientM.LOG.info("Team View test: pointer style is {}", ((ChoiceSetting) setting("pointerstyle")).label());
+            // Near, middle and far, for the pointers getting smaller with distance
+            team("cmTeam", "\u00a7a", "Mate_Close", "Mate_Far");
+            add(-7303, "Mate_Close", 5, 9);
+        } else if (ticks >= 250) {
+            int style = (ticks - 250) / 10;
+            if (style == PointerShape.values().length) {
+                // The last style once more, zoomed in: pointers and players grow by the same amount
+                mc.gameSettings.fovSetting = 30F;
+                if (ticks % 10 < 9) return;
+                shot("teamview-pointer-zoom.png");
+                mc.gameSettings.fovSetting = 70F;
+                mc.shutdown();
+            }
+            else if (ticks % 10 == 0) ((IntSetting) setting("pointerstyle")).value = style;
+            else if (ticks % 10 == 9) shot("teamview-pointer-" + style + ".png");
         }
+    }
+
+    private Setting setting(String id) {
+        for (Setting s : module.settings) if (s.id.equals(id)) return s;
+        throw new IllegalArgumentException(id);
     }
 
     /** Everyone Team View draws something for, by the names in their labels. */

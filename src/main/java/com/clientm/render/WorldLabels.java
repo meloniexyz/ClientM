@@ -19,6 +19,11 @@ public final class WorldLabels {
     /** Inside the far plane even at the shortest render distance. */
     private static final double NEAR = 60;
 
+    /** Blocks for each unit of a pointer's shape at size 1: about as wide as a player's body. */
+    private static final double POINTER = 0.05;
+    /** A pointer further away than this looks as if it were here, a few pixels wide, so that it does not vanish. */
+    private static final double POINTER_END = 120;
+
     /** The eyes of whoever the camera follows, in the world and above the origin that the world is drawn from. */
     private static double eyeX, eyeY, eyeZ, eyeUp;
 
@@ -67,42 +72,35 @@ public final class WorldLabels {
     }
 
     /**
-     * A pointer facing down onto the given place, the same size at any distance: over a {@link #label} of labelSize
-     * standing there when overLabel, else right on the place. size: 1 is a bit wider than a letter of that label at 1.
+     * A pointer facing down onto the given place: over a {@link #label} of labelSize standing there when overLabel, else
+     * right on the place. Unlike the label it has a size in the world, like the player under it, so the two keep the
+     * same ratio at any distance and zoom.
      */
-    public static void pointer(double x, double y, double z, int rgb, float labelSize, float size, boolean overLabel) {
-        face(x, y, z, labelSize);
+    public static void pointer(PointerShape shape, double x, double y, double z, int rgb, float labelSize, float size,
+        boolean overLabel) {
+        double dist = distance(x, y, z);
+        float unit = face(x, y, z, labelSize);
         GL11.glTranslatef(0F, overLabel ? -13F : -1F, 0F);
-        GL11.glScalef(size / labelSize, size / labelSize, 1F);
+        // Drawn nearer than it is, it has to be smaller by as much
+        double nearer = dist > NEAR ? NEAR / Math.min(dist, POINTER_END) : 1;
+        float scale = (float) (POINTER * size * nearer / unit);
+        GL11.glScalef(scale, scale, 1F);
         GL11.glDisable(GL11.GL_TEXTURE_2D);
         blend();
         Tessellator t = Tessellator.instance;
-        // A dark edge first, so it stands out on the sky and on grass alike
-        arrowhead(t, 0x000000, 110, 1.35F);
-        arrowhead(t, rgb, 235, 1F);
+        shape.draw(t, rgb);
         GL11.glEnable(GL11.GL_TEXTURE_2D);
         GL11.glPopMatrix();
-    }
-
-    /** Point at the bottom, at 0, 0; k grows it around its middle. */
-    private static void arrowhead(Tessellator t, int rgb, int alpha, float k) {
-        float mid = -5F;
-        t.startDrawingQuads();
-        t.setColorRGBA_I(rgb, alpha);
-        t.addVertex(0, mid + 5F * k, 0);
-        t.addVertex(6F * k, mid - 5F * k, 0);
-        t.addVertex(0, mid - 2F * k, 0);
-        t.addVertex(-6F * k, mid - 5F * k, 0);
-        t.draw();
     }
 
     /**
      * Pushes a matrix in which the given place is at 0, 0, turned to the camera, y going down, a unit about a pixel of
      * a nametag 8 blocks away times size. The caller pops it.
+     * Returns how many blocks a unit is.
      */
-    private static void face(double x, double y, double z, float size) {
+    private static float face(double x, double y, double z, float size) {
         double dx = x - eyeX, dy = y - eyeY, dz = z - eyeZ;
-        double dist = Math.sqrt(dx * dx + dy * dy + dz * dz);
+        double dist = distance(x, y, z);
         if (dist > NEAR) {
             double k = NEAR / dist;
             dx *= k;
@@ -119,6 +117,12 @@ public final class WorldLabels {
         boolean front = Minecraft.getMinecraft().gameSettings.thirdPersonView == 2;
         GL11.glRotatef(front ? -rm.playerViewX : rm.playerViewX, 1F, 0F, 0F);
         GL11.glScalef(-scale, -scale, scale);
+        return scale;
+    }
+
+    private static double distance(double x, double y, double z) {
+        double dx = x - eyeX, dy = y - eyeY, dz = z - eyeZ;
+        return Math.sqrt(dx * dx + dy * dy + dz * dz);
     }
 
     /** A beam of light from the bottom to the top of the world. */
