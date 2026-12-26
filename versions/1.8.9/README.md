@@ -67,5 +67,6 @@ CLIENTM_TOUR=aim ./gradlew runClient -Pclientm.smoke
 CLIENTM_TOUR=nametags ./gradlew runClient -Pclientm.smoke
                                        # nametags with a faction line, sent the way Lunar's server plugin does
 CLIENTM_TOUR=fullbright ./gradlew runClient -Pclientm.smoke
-                                       # Fullbright: a closed room at night with the module off, on and off again
+                                       # Fullbright: a closed room at night off, at 100% and 50%, and off again
+                                       # (1.7.10: CLIENTM_TOUR=fullbright, runClient25)
 ```

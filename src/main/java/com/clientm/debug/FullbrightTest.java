@@ -5,18 +5,21 @@ import java.awt.image.BufferedImage;
 import net.minecraft.client.Minecraft;
 import net.minecraft.client.settings.KeyBinding;
 import net.minecraft.util.ScreenShotHelper;
-import net.minecraftforge.fml.common.FMLCommonHandler;
-import net.minecraftforge.fml.common.eventhandler.SubscribeEvent;
-import net.minecraftforge.fml.common.gameevent.TickEvent;
 
 import org.lwjgl.input.Keyboard;
 
 import com.clientm.ClientM;
 import com.clientm.module.Module;
+import com.clientm.setting.IntSetting;
+
+import cpw.mods.fml.common.FMLCommonHandler;
+import cpw.mods.fml.common.eventhandler.SubscribeEvent;
+import cpw.mods.fml.common.gameevent.TickEvent;
 
 /**
- * Developer tool, CLIENTM_TOUR=fullbright together with -Pclientm.smoke: photographs a closed stone room at night with
- * Fullbright off, on and off again (switched with its key), checks how bright each picture is, and quits.
+ * Developer tool, CLIENTM_TOUR=fullbright (on 1.8.9 together with -Pclientm.smoke): photographs a closed stone room at
+ * night with Fullbright off, on at 100% and 50%, and off again (switched with its key), checks how bright each picture
+ * is, and quits.
  */
 public final class FullbrightTest {
 
@@ -24,9 +27,12 @@ public final class FullbrightTest {
     private int t;
     private boolean failed;
     private float gamma;
+    private double full;
 
     public static void start() {
-        FMLCommonHandler.instance().bus().register(new FullbrightTest());
+        FMLCommonHandler.instance()
+            .bus()
+            .register(new FullbrightTest());
     }
 
     @SubscribeEvent
@@ -44,14 +50,25 @@ public final class FullbrightTest {
             m.setEnabled(false);
             mc.gameSettings.hideGUI = true;
             mc.thePlayer.sendChatMessage("/time set 18000");
-            mc.thePlayer.sendChatMessage("/fill ~-6 ~-1 ~-6 ~6 ~6 ~6 stone 0 hollow");
-            mc.thePlayer.sendChatMessage("/summon Zombie ~1 ~ ~4 {NoAI:1,Silent:1}");
+            // #if MC189
+            // $$ mc.thePlayer.sendChatMessage("/fill ~-6 ~-1 ~-6 ~6 ~6 ~6 stone 0 hollow");
+            // $$ mc.thePlayer.sendChatMessage("/summon Zombie ~1 ~ ~4 {NoAI:1,Silent:1}");
+            // #else
+            room();
+            // #endif
         } else if (t == 60) {
             check("off: dark", brightness("off") < 30);
             press();
-        } else if (t == 90) {
+            slider().set(100);
+        } else if (t == 75) {
             check("key turns it on", m.enabled);
-            check("on: bright", brightness("on") > 70);
+            full = brightness("100");
+            check("100%: bright", full > 70);
+            slider().set(50);
+        } else if (t == 90) {
+            double half = brightness("50");
+            check("50%: in between", half > full * 0.35 && half < full * 0.75);
+            slider().set(100);
             press();
         } else if (t == 120) {
             check("key turns it off", !m.enabled);
@@ -67,6 +84,32 @@ public final class FullbrightTest {
             ClientM.LOG.info("Fullbright test {}", failed ? "FAILED" : "passed");
             mc.shutdown();
         }
+    }
+
+    // #if MC189
+    // #else
+    /** 1.7.10 has no /fill: the same closed stone room, placed in the server's world. */
+    private void room() {
+        net.minecraft.world.World world = mc.getIntegratedServer()
+            .worldServerForDimension(mc.thePlayer.dimension);
+        int x0 = (int) Math.floor(mc.thePlayer.posX), z0 = (int) Math.floor(mc.thePlayer.posZ);
+        int y0 = (int) Math.floor(mc.thePlayer.boundingBox.minY);
+        for (int x = -6; x <= 6; x++) for (int y = -1; y <= 6; y++) for (int z = -6; z <= 6; z++) {
+            boolean wall = Math.abs(x) == 6 || Math.abs(z) == 6 || y == -1 || y == 6;
+            world.setBlock(
+                x0 + x,
+                y0 + y,
+                z0 + z,
+                wall ? net.minecraft.init.Blocks.stone : net.minecraft.init.Blocks.air);
+        }
+    }
+    // #endif
+
+    private static IntSetting slider() {
+        return (IntSetting) module().settings.stream()
+            .filter(s -> s.id.equals("brightness"))
+            .findFirst()
+            .get();
     }
 
     /** One press of the toggle key, bound to F13 for the moment. */
