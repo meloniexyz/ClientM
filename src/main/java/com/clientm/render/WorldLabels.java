@@ -19,6 +19,9 @@ public final class WorldLabels {
     /** Inside the far plane even at the shortest render distance. */
     private static final double NEAR = 60;
 
+    /** Up to this many blocks away a pointer has its full size; from there on it shrinks, down to this part of it. */
+    private static final double FULL_POINTER = 10, SMALLEST_POINTER = 0.35;
+
     /** The eyes of whoever the camera follows, in the world and above the origin that the world is drawn from. */
     private static double eyeX, eyeY, eyeZ, eyeUp;
 
@@ -67,11 +70,15 @@ public final class WorldLabels {
     }
 
     /**
-     * A pointer facing down onto the given place, the same size at any distance: over a {@link #label} of labelSize
-     * standing there when overLabel, else right on the place. size: 1 is a bit wider than a letter of that label at 1.
+     * A pointer facing down onto the given place: over a {@link #label} of labelSize standing there when overLabel, else
+     * right on the place. size: 1 is a bit wider than a letter of that label at 1. It gets smaller with distance, slower
+     * than things in the world do and never below {@link #SMALLEST_POINTER}, so a far one can still be seen.
      */
     public static void pointer(PointerShape shape, double x, double y, double z, int rgb, float labelSize, float size,
         boolean overLabel) {
+        double dx = x - eyeX, dy = y - eyeY, dz = z - eyeZ;
+        double far = Math.sqrt(dx * dx + dy * dy + dz * dz) / FULL_POINTER;
+        if (far > 1) size *= (float) Math.max(1 / Math.sqrt(far), SMALLEST_POINTER);
         face(x, y, z, labelSize);
         GL11.glTranslatef(0F, overLabel ? -13F : -1F, 0F);
         GL11.glScalef(size / labelSize, size / labelSize, 1F);

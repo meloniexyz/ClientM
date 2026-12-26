@@ -33,7 +33,7 @@ import com.mojang.authlib.GameProfile;
  * the pretend server both colours green. Logs PASS or FAIL for: name colours alone; a team list from Lunar's plugin
  * that leaves the stranger out; an empty list; no list any more; the teammate turning into an enemy. Saves
  * screenshots/teamview-colours.png and teamview-list.png, then teamview-pointer-0.png and on, one for each pointer
- * style at three times its size, and quits.
+ * style at three times its size on teammates near, further and far, and quits.
  */
 public final class TeamViewTest {
 
@@ -85,6 +85,9 @@ public final class TeamViewTest {
             check("teammate turned enemy", "Green_Stranger");
             ClientM.LOG.info("Team View test: pointer style is {}", ((ChoiceSetting) setting("pointerstyle")).label());
             ((IntSetting) setting("pointersize")).value = 300;
+            // Near, middle and far, for the pointers getting smaller with distance
+            team("cmTeam", "\u00a7a", "Mate_Close", "Mate_Far");
+            add(-7303, "Mate_Close", 5, 9);
         } else if (ticks >= 250) {
             int style = (ticks - 250) / 10;
             if (style == PointerShape.values().length) mc.shutdown();
