@@ -70,30 +70,17 @@ public final class WorldLabels {
      * A pointer facing down onto the given place, the same size at any distance: over a {@link #label} of labelSize
      * standing there when overLabel, else right on the place. size: 1 is a bit wider than a letter of that label at 1.
      */
-    public static void pointer(double x, double y, double z, int rgb, float labelSize, float size, boolean overLabel) {
+    public static void pointer(PointerShape shape, double x, double y, double z, int rgb, float labelSize, float size,
+        boolean overLabel) {
         face(x, y, z, labelSize);
         GL11.glTranslatef(0F, overLabel ? -13F : -1F, 0F);
         GL11.glScalef(size / labelSize, size / labelSize, 1F);
         GL11.glDisable(GL11.GL_TEXTURE_2D);
         blend();
         Tessellator t = Tessellator.instance;
-        // A dark edge first, so it stands out on the sky and on grass alike
-        arrowhead(t, 0x000000, 110, 1.35F);
-        arrowhead(t, rgb, 235, 1F);
+        shape.draw(t, rgb);
         GL11.glEnable(GL11.GL_TEXTURE_2D);
         GL11.glPopMatrix();
-    }
-
-    /** Point at the bottom, at 0, 0; k grows it around its middle. */
-    private static void arrowhead(Tessellator t, int rgb, int alpha, float k) {
-        float mid = -5F;
-        t.startDrawingQuads();
-        t.setColorRGBA_I(rgb, alpha);
-        t.addVertex(0, mid + 5F * k, 0);
-        t.addVertex(6F * k, mid - 5F * k, 0);
-        t.addVertex(0, mid - 2F * k, 0);
-        t.addVertex(-6F * k, mid - 5F * k, 0);
-        t.draw();
     }
 
     /**

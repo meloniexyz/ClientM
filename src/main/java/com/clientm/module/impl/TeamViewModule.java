@@ -20,8 +20,10 @@ import com.clientm.module.Category;
 import com.clientm.module.Module;
 import com.clientm.net.ApolloTeam;
 import com.clientm.render.NametagLines;
+import com.clientm.render.PointerShape;
 import com.clientm.render.WorldLabels;
 import com.clientm.setting.BoolSetting;
+import com.clientm.setting.ChoiceSetting;
 import com.clientm.setting.InfoSetting;
 import com.clientm.setting.IntSetting;
 
@@ -62,6 +64,8 @@ public class TeamViewModule extends Module {
     private final BoolSetting distance = add(new BoolSetting("distance", "Show distance", true));
     private final IntSetting size = add(new IntSetting("size", "Label size %", 100, 50, 200));
     private final BoolSetting pointer = add(new BoolSetting("pointer", "Pointer above teammates", true));
+    private final ChoiceSetting pointerStyle = add(
+        new ChoiceSetting("pointerstyle", "Pointer style", PointerShape.PIXEL.ordinal(), PointerShape.labels()));
     private final IntSetting pointerSize = add(new IntSetting("pointersize", "Pointer size %", 100, 50, 300));
     private final BoolSetting arrows = add(new BoolSetting("arrows", "Arrows round the crosshair", true));
     private final IntSetting arrowSize = add(new IntSetting("arrowsize", "Arrow size %", 100, 50, 300));
@@ -220,8 +224,15 @@ public class TeamViewModule extends Module {
             } else continue;
             boolean label = m.labels.value;
             if (label) WorldLabels.label(mate.label, x, y, z, NametagColoursModule.teamColour(), labelSize);
-            if (m.pointer.value) WorldLabels
-                .pointer(x, y, z, NametagColoursModule.teamColour(), labelSize, m.pointerSize.value / 100F, label);
+            if (m.pointer.value) WorldLabels.pointer(
+                PointerShape.values()[m.pointerStyle.value],
+                x,
+                y,
+                z,
+                NametagColoursModule.teamColour(),
+                labelSize,
+                m.pointerSize.value / 100F,
+                label);
         }
         WorldLabels.end();
     }
