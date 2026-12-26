@@ -72,9 +72,9 @@ public final class WorldLabels {
     }
 
     /**
-     * A pointer facing down onto the given place: over a {@link #label} of labelSize standing there when overLabel, else
-     * right on the place. Unlike the label it has a size in the world, like the player under it, so the two keep the
-     * same ratio at any distance and zoom.
+     * A pointer facing down onto the given place: over a {@link #label} of labelSize standing there when overLabel,
+     * else right on the place. Unlike the label it has a size in the world, like the player under it, so the two keep
+     * the same ratio at any distance and zoom.
      */
     public static void pointer(PointerShape shape, double x, double y, double z, int rgb, float labelSize, float size,
         boolean overLabel) {
