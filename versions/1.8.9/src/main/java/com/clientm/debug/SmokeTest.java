@@ -148,6 +148,11 @@ public class SmokeTest {
                 FullbrightTest.start();
                 return;
             }
+            if ("hitfix".equals(System.getenv("CLIENTM_TOUR"))) {
+                t = 1000; // the Hit Fix test takes over, and quits
+                HitFixTest.start();
+                return;
+            }
             if ("aim".equals(System.getenv("CLIENTM_TOUR"))) {
                 t = 1000; // the aim test takes over, and quits
                 AimTest.start();

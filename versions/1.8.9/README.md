@@ -33,7 +33,8 @@ Before compiling, the shared sources go through a small preprocessor (`preproces
 
 - Vulkan renderer, HUD caching, lazy chunks, chunk loading, frame submit, custom skies, borderless fullscreen: these
   drive Angelica, lwjgl3ify or MCPatcher, which are 1.7.10 only.
-- Hit Fix v1: 1.8 already handles packets every frame. The menu lists it as already in the game.
+- Hit Fix G's v1: 1.8 already handles packets every frame. The menu lists it as already in the game.
+- Hit Fix K3's Network Thread (`PlayerMoves`): the menu lists it as only on 1.7.10.
 - Nametag Cache: its baked name pictures come out blank on 1.8.9; left out until that is fixed. Vanilla nametags work.
 
 ## Only on 1.8.9
@@ -45,6 +46,8 @@ Before compiling, the shared sources go through a small preprocessor (`preproces
 - Hit Fix v3 (`MixinEntityLivingBase_AimDelay`): clicks are checked against where you look now. 1.8 used the head's yaw from the last
   tick for left and right; 1.7 has no such delay.
 - Hit Fix v4 and v5 (`FreshAim`, `HotkeyOrder`) are in the shared code and work on both versions.
+- Hit Fix K1 to K3 (`FramePackets`) are shared too; `MixinMinecraft_FramePackets` runs the game's scheduled tasks, which on 1.8.9 are
+  the packets, and `WorldSwap` keeps a world change out of the middle of a frame.
 - Raw Mouse Input (`RawMouse`, `MixinMouseHelper_RawMouse`): mouse movement from Windows' raw input through JInput. Off
   by default. On 1.7.10 lwjgl3ify reads the mouse this way already.
 - Modern key handling (`MixinKeyBinding_Modern`, `MixinMinecraft_HeldKeys`): one key can trigger several actions, and
