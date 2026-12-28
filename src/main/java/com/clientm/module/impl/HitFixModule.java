@@ -89,29 +89,31 @@ public class HitFixModule extends Module {
         "ClientM's own: fixes clicks and aim",
         "The one ClientM always had: five small fixes, v1 to v5 below. They are for hits the game loses, like clicks right "
             + "after a block and quick flicks. K1, K2 and K3 do not have those fixes; they only look at what the server sent "
-            + "more often."),
+            + "more often. In our tests G landed the most clicks."),
         new Choice(
             "Hit Fix K1",
             "Looks for new hits around the end of a frame",
             CHECKS
-                + "K1 also looks right before and right after each frame is put on screen. The simplest K version. Its first "
-                + "look comes too late to change the frame you are about to see; K2 fixes that."),
+                + "K1 also looks right before and right after each frame is put on screen. The simplest K version. In our tests "
+                + "hits did not show noticeably sooner than with G."),
         new Choice(
             "Hit Fix K2",
             "Looks for new hits right before drawing",
             CHECKS
                 + "K2 also looks right after a frame is put on screen, and again right before the next one is drawn, not at "
-                + "the end of it like K1. So the picture you aim at is newer than with K1."
-                + (MC189 ? "" : " It also sends your hits without waiting to bundle them with other data.")),
+                + "the end of it like K1. In our tests hits showed about as soon as with K1."
+                + (MC189 ? ""
+                    : " It also makes the connection send your hits without waiting, which ClientM's Hodgepodge mod normally "
+                        + "does already.")),
         new Choice(
             "Hit Fix K3",
             "K2, but looks even more often",
             CHECKS
                 + "K3 does all that K2 does. With Multi Drain it also looks between the parts of a frame and right before the "
-                + "frame is put on screen."
+                + "frame is put on screen. In our tests hits showed about as soon as with K2."
                 + (MC189 ? ""
-                    : " With Network Thread, other players' movement does not wait for a look at "
-                        + "all: the fastest, but it can cause jitter or crashes.")
+                    : " With Network Thread, other players' movement does not wait for a look at all, but the game still only "
+                        + "moves them 20 times a second.")
                 + " With its options off it is the same as K2.") };
 
     private final ChoiceSetting version = add(new ChoiceSetting("version", "Version", G, "G", "K1", "K2", "K3"));
@@ -180,8 +182,8 @@ public class HitFixModule extends Module {
         "Network Thread",
         false,
         "Other players' movement is applied the moment it arrives, if nothing else is waiting and nothing came in the last "
-            + "2 ms. The fastest, but the game may be using that player at the same time: turn it off if players jitter or "
-            + "the game crashes.");
+            + "2 ms. You will not see them move sooner, and the game may be using that player at the same time: turn it "
+            + "off if players jitter or the game crashes.");
     private final BoolSetting k3Hitreg = option("k3hitreg", "Better Hitreg", false, HITREG);
 
     public HitFixModule() {
