@@ -8,6 +8,8 @@ import com.clientm.render.NametagCache;
 public class NametagCacheModule extends Module {
 
     private static NametagCacheModule instance;
+    /** For benchmarks: the usual way, whatever the module says. */
+    private static final boolean FORCED_OFF = "0".equals(System.getenv("CLIENTM_NAMETAG_CACHE"));
 
     public NametagCacheModule() {
         super("nametagcache", "Nametag Cache", Category.PERFORMANCE, true);
@@ -21,7 +23,7 @@ public class NametagCacheModule extends Module {
 
     public static boolean active() {
         NametagCacheModule m = instance;
-        return m != null && m.enabled;
+        return m != null && m.enabled && !FORCED_OFF;
     }
 
     @Override

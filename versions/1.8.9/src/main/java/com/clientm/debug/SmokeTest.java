@@ -99,6 +99,7 @@ public class SmokeTest {
         if (mc.thePlayer == null) return;
         if (BENCH) {
             if ("benchfight".equals(System.getenv("CLIENTM_TOUR"))) FightBench.tick(mc);
+            else if ("benchfirst".equals(System.getenv("CLIENTM_TOUR"))) FirstUseBench.tick(mc);
             else bench(mc);
             return;
         }

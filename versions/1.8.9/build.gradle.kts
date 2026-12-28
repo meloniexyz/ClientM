@@ -84,7 +84,6 @@ val notShared = listOf(
     "com/clientm/render/ThreadSwap.java",
     "com/clientm/render/FramePace.java",
     "com/clientm/render/ObsWatch.java",       // for Fast Frame Submit's "Make room for OBS"
-    "com/clientm/render/ClassWarmup.java",
     "com/clientm/debug/GlFrameTimer.java",
     "com/clientm/render/players/",            // native player renderer (Angelica / GL 3.3 path)
     "com/clientm/module/impl/NativePlayersModule.java",

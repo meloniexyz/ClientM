@@ -50,7 +50,11 @@ public final class NametagCache implements IResourceManagerReloadListener {
 
     private static final Map<String, Tile> TILES = new HashMap<>();
     private static final ArrayList<String> PENDING = new ArrayList<>();
+    // #if MC189
+    // $$ private static com.clientm.compat.NameSheet sheet;
+    // #else
     private static Framebuffer sheet;
+    // #endif
     private static int cursorX;
     private static int cursorY;
     private static boolean listening;
@@ -258,7 +262,12 @@ public final class NametagCache implements IResourceManagerReloadListener {
         // The sheet is stored with colour already multiplied by alpha.
         OpenGlHelper.glBlendFunc(GL11.GL_ONE, GL11.GL_ONE_MINUS_SRC_ALPHA, GL11.GL_ONE, GL11.GL_ONE_MINUS_SRC_ALPHA);
         GL11.glEnable(GL11.GL_TEXTURE_2D);
+        // #if MC189
+        // $$ GL11.glBindTexture(GL11.GL_TEXTURE_2D, sheet.texture);
+        // $$ com.clientm.compat.NameSheet.filter();
+        // #else
         GL11.glBindTexture(GL11.GL_TEXTURE_2D, sheet.framebufferTexture);
+        // #endif
         GL11.glNormal3f(0.0F, 1.0F, 0.0F);
 
         send(behind, behindSize);
@@ -302,7 +311,12 @@ public final class NametagCache implements IResourceManagerReloadListener {
                 ((IReloadableResourceManager) mc.getResourceManager()).registerReloadListener(new NametagCache());
             }
         }
+        // #if MC189
+        // $$ // Fast Render switches Minecraft's framebuffers off; the sheet has its own.
+        // $$ if (!OpenGlHelper.framebufferSupported || mc.fontRenderer == null) {
+        // #else
         if (!OpenGlHelper.isFramebufferEnabled() || mc.fontRenderer == null) {
+            // #endif
             PENDING.clear();
             broken = true;
             return;
@@ -318,18 +332,29 @@ public final class NametagCache implements IResourceManagerReloadListener {
             PENDING.clear();
             ClientM.LOG.warn("Nametag sheet switched off after an error", t);
         } finally {
+            // #if MC189
+            // $$ if (sheet != null) sheet.release();
+            // #else
             mc.getFramebuffer()
                 .bindFramebuffer(true);
+            // #endif
         }
     }
 
     private static void bakePending(FontRenderer font) {
+        // #if MC189
+        // $$ boolean fresh = sheet == null;
+        // $$ if (fresh) sheet = new com.clientm.compat.NameSheet(SHEET * SCALE);
+        // $$ sheet.bind();
+        // $$ if (fresh) startSheet();
+        // #else
         if (sheet == null) {
             sheet = new Framebuffer(SHEET * SCALE, SHEET * SCALE, false);
             sheet.setFramebufferFilter(GL11.GL_NEAREST);
             startSheet();
         }
         sheet.bindFramebuffer(true);
+        // #endif
         GL11.glMatrixMode(GL11.GL_PROJECTION);
         GL11.glPushMatrix();
         GL11.glLoadIdentity();
@@ -360,9 +385,13 @@ public final class NametagCache implements IResourceManagerReloadListener {
     /** Empties the sheet and puts the white patch in its corner. The sheet must be bound or about to be. */
     private static void startSheet() {
         TILES.clear();
+        // #if MC189
+        // $$ sheet.clear();
+        // #else
         sheet.setFramebufferColor(0.0F, 0.0F, 0.0F, 0.0F);
         sheet.framebufferClear();
         sheet.bindFramebuffer(true);
+        // #endif
         cursorX = WHITE + 1;
         cursorY = 0;
     }
@@ -401,7 +430,11 @@ public final class NametagCache implements IResourceManagerReloadListener {
         PENDING.clear();
         behindSize = frontSize = 0;
         if (sheet != null) {
+            // #if MC189
+            // $$ sheet.delete();
+            // #else
             sheet.deleteFramebuffer();
+            // #endif
             sheet = null;
         }
     }
