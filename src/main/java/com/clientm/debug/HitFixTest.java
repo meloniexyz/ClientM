@@ -35,8 +35,9 @@ import cpw.mods.fml.common.gameevent.TickEvent;
 
 /**
  * Developer tool, CLIENTM_TOUR=hitfix (on 1.8.9 together with -Pclientm.smoke): for each of G, K1, K2 and K3 in
- * singleplayer, how long packets wait for the game's thread, ten clicks on a zombie, and whether Render Mask keeps the
- * hurt timer still between ticks. Then the menu, clicked and photographed, saving, and dimension changes under K3.
+ * singleplayer, how long packets wait for the game's thread, ten clicks on a zombie, whether Render Mask keeps the hurt
+ * timer still between ticks, and clicks after flicks, misses and blocks. Then the menu, clicked and photographed,
+ * saving, and dimension changes under K3.
  */
 public final class HitFixTest {
 
@@ -172,6 +173,11 @@ public final class HitFixTest {
             return;
         }
         int m = t - 1 - NAMES.length * ROUND;
+        if (m < CLICK_ROUNDS.length * CLICK_ROUND) {
+            clicks(m / CLICK_ROUND, m % CLICK_ROUND);
+            return;
+        }
+        m -= CLICK_ROUNDS.length * CLICK_ROUND;
         // #if MC189
         // #else
         // Only the steps of the pretend player for a while, with frames and ticks going on.
@@ -212,6 +218,80 @@ public final class HitFixTest {
             check("packets arrive, on the game's thread", packets > 100 && wrongThread == 0);
             if (round == 2 || round == 3) check("Render Mask: no change between ticks", changesBetweenTicks == 0);
         }
+    }
+
+    private static final int CLICKS = 6, CLICK_TICKS = 8, CLICK_ROUND = 3 * CLICKS * CLICK_TICKS + 5;
+    private static final String[] CLICK_ROUNDS = { "G", "K1", "K2", "K3", "K1 without click fixes" };
+    private final int[] landed = new int[3];
+
+    /** The clicks the click fixes are for: after a quick flick, after a missed swing, and right after blocking. */
+    private void clicks(int round, int step) {
+        boolean fixes = round != 4;
+        if (step == 0) {
+            if (mc.currentScreen != null) mc.displayGuiScreen(null);
+            ((IntSetting) setting("version")).set(fixes ? round : HitFixModule.K1);
+            for (String id : new String[] { "hitdelay", "aimdelay", "freshaim", "afterblock" }) bool(id).value = fixes;
+            // Only creative mode has no wait after a missed swing.
+            mc.playerController.setGameType(net.minecraft.world.WorldSettings.GameType.SURVIVAL);
+            serverPlayer().inventory.mainInventory[mc.thePlayer.inventory.currentItem] = new net.minecraft.item.ItemStack(
+                net.minecraft.init.Items.iron_sword);
+        }
+        int kind = step / (CLICKS * CLICK_TICKS), phase = step % CLICK_TICKS;
+        if (step % (CLICKS * CLICK_TICKS) == 0) {
+            if (kind > 0) landed[kind - 1] = hits;
+            hits = 0;
+        }
+        int attack = mc.gameSettings.keyBindAttack.getKeyCode(), use = mc.gameSettings.keyBindUseItem.getKeyCode();
+        if (kind == 0) {
+            if (phase == 0) turnTo(60f);
+            if (phase == 4) {
+                turnTo(0f);
+                KeyBinding.onTick(attack);
+            }
+        } else if (kind == 1) {
+            mc.inGameHasFocus = true; // without it the game treats the button as up
+            if (phase == 0) turnTo(60f);
+            // The wait after a miss ends at the first tick with the button up, so fast clicking is what loses hits.
+            if (phase == 2 || phase == 5) {
+                KeyBinding.setKeyBindState(attack, true);
+                KeyBinding.onTick(attack);
+            }
+            if (phase == 3) turnTo(0f);
+            if (phase == 6) KeyBinding.setKeyBindState(attack, false);
+        } else if (kind == 2) {
+            if (phase == 0) {
+                KeyBinding.setKeyBindState(use, true);
+                KeyBinding.onTick(use);
+            }
+            if (phase == 4) {
+                KeyBinding.setKeyBindState(use, false);
+                KeyBinding.onTick(attack);
+            }
+        } else if (step == CLICK_ROUND - 1) {
+            ClientM.LOG.info(
+                "Hit Fix test: {}: of {} each, {} landed after a flick, {} after a miss, {} after blocking",
+                CLICK_ROUNDS[round],
+                CLICKS,
+                landed[0],
+                landed[1],
+                landed[2]);
+            if (fixes) check(
+                "clicks after flicks, misses and blocks land",
+                landed[0] == CLICKS && landed[1] == CLICKS && landed[2] == CLICKS);
+            else {
+                check("without the fix, clicks after blocking are lost", landed[2] < CLICKS);
+                // #if MC189
+                // $$ check("without the fix, clicks after a miss are lost", landed[1] < CLICKS);
+                // #endif
+            }
+            for (String id : new String[] { "hitdelay", "aimdelay", "freshaim", "afterblock" }) bool(id).value = true;
+            mc.playerController.setGameType(net.minecraft.world.WorldSettings.GameType.CREATIVE);
+        }
+    }
+
+    /** The way the mouse turns the player. */
+    private void turnTo(float yaw) {
+        mc.thePlayer.setAngles((yaw - mc.thePlayer.rotationYaw) / 0.15f, 0f);
     }
 
     private void menu(int m) throws IOException, ReflectiveOperationException {
@@ -279,6 +359,7 @@ public final class HitFixTest {
     /** Network Thread with a pretend player: every step of theirs arrives once, some on the network thread. */
     private void startSteps() {
         sending = false;
+        ((IntSetting) setting("version")).set(HitFixModule.K3);
         stepper = new net.minecraft.client.entity.EntityOtherPlayerMP(
             mc.theWorld,
             new com.mojang.authlib.GameProfile(java.util.UUID.randomUUID(), "Steps")) {

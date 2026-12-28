@@ -26,8 +26,8 @@ import com.google.gson.JsonObject;
  * K1 to K3 handle what the server sent at more points of a frame; see com.clientm.input.FramePackets. Their options
  * have a help text each.
  * <p>
- * G is a set of numbered fixes that work together and can be switched off one by one. The numbers mean the same in both
- * games; a fix the game does not need is listed as already in it:
+ * G is a set of numbered fixes that work together and can be switched off one by one. All but v1 also work with K1 to
+ * K3. The numbers mean the same in both games; a fix the game does not need is listed as already in it:
  * <ul>
  * <li>v1 (1.7.10): 1.7 handles what the server sends once per game tick (every 50 ms); 1.8 handles it on every
  * rendered frame. Every frame runs the game's own packet handling (NetworkManager.processReceivedPackets) right before
@@ -86,10 +86,10 @@ public class HitFixModule extends Module {
 
     private final Choice[] choices = { new Choice(
         "Hit Fix G",
-        "ClientM's own: fixes clicks and aim",
-        "The one ClientM always had: five small fixes, v1 to v5 below. They are for hits the game loses, like clicks right "
-            + "after a block and quick flicks. K1, K2 and K3 do not have those fixes; they only look at what the server sent "
-            + "more often. In our tests G landed the most clicks."),
+        "ClientM's own, without extra looks",
+        "The one ClientM always had: v1 to v5 below. The click fixes v2 to v5 also work with K1, K2 and K3. What differs is "
+            + "how often the game looks at what the server sent: "
+            + (MC189 ? "G leaves that to 1.8.9, once per frame." : "with v1, G looks once per frame.")),
         new Choice(
             "Hit Fix K1",
             "Looks for new hits around the end of a frame",
@@ -226,14 +226,19 @@ public class HitFixModule extends Module {
             rows.add(MC189 ? new InfoSetting("", k3Thread.name, () -> "Only on 1.7.10") : k3Thread);
             rows.add(k3Hitreg);
         }
+        if (version.value != G) {
+            rows.add(new DetailLine("Click fixes, the same as in G:"));
+            fixes(rows, textWidth, room);
+        }
         // On 1.8.9 the 1.7 Animations module has the hurt camera.
         if (!MC189) rows.add(hurtCamera17);
         return rows;
     }
 
-    /** G's own rows. */
+    /** The numbered fixes; v1 only with G. */
     private void fixes(List<Setting> rows, ToIntFunction<String> textWidth, int room) {
         for (Version v : versions) {
+            if (v.on == packets && version.value != G) continue;
             if (v.needed) rows.add(v.on);
             else rows.add(new InfoSetting("", v.on.name, () -> MC189 ? "Already in 1.8.9" : "Already in 1.7.10"));
             rows.add(new ActionSetting("", v.summary, v.open ? "Hide details" : "See details", () -> v.open = !v.open));
@@ -284,9 +289,14 @@ public class HitFixModule extends Module {
         return instance != null && instance.enabled ? instance.version.value : -1;
     }
 
-    /** One of G's fixes. */
+    /** One of the click fixes v2 to v5, which work with every version. */
     private static boolean on(BoolSetting fix) {
-        return version() == G && fix.value;
+        return version() >= G && fix.value;
+    }
+
+    /** v1, which is G's alone: K1 to K3 have their own times to look at what the server sent. */
+    private static boolean packetsEachFrame() {
+        return version() == G && instance.packets.value;
     }
 
     public static boolean betterHitreg() {
@@ -338,7 +348,7 @@ public class HitFixModule extends Module {
 
     /** Whether the hurt camera should keep its 1.7 look; see MixinEntityRenderer_HurtCam17. */
     public static boolean hurtCamera17() {
-        return (instance != null && on(instance.packets) || version() >= K1) && instance.hurtCamera17.value;
+        return (packetsEachFrame() || version() >= K1) && instance.hurtCamera17.value;
     }
 
     // #if MC189
@@ -348,7 +358,7 @@ public class HitFixModule extends Module {
 
     /** v1, called right before each frame is put on screen; see MixinMinecraft_HitFix. */
     public static void frame() {
-        if (instance != null && on(instance.packets)) instance.run();
+        if (packetsEachFrame()) instance.run();
     }
 
     private void run() {
