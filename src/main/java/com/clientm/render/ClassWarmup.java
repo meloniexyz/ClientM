@@ -96,6 +96,8 @@ public final class ClassWarmup {
         return !name.contains("ASMEventHandler") && !name.contains("$$")
             && !name.contains(".mixin.")
             && !name.contains("synthetic")
-            && Launch.classLoader.getResource(name.replace('.', '/') + ".class") != null;
+            // Minecraft's own files have scrambled names outside a development environment, so they are not looked for.
+            && (name.startsWith("net.minecraft.")
+                || Launch.classLoader.getResource(name.replace('.', '/') + ".class") != null);
     }
 }
