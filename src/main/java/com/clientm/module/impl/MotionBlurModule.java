@@ -13,7 +13,8 @@ import com.clientm.setting.IntSetting;
 
 /**
  * Motion blur: PolyBlur by Polyfrost (see {@link PolyBlur}), with its settings and defaults, and ClientM's own
- * blur for the held item alone. That one needs the hand drawn by the game itself, so it does nothing with a shader pack.
+ * blur for the held item alone. That one needs the hand drawn by the game itself, so it does nothing with a shader
+ * pack.
  */
 public class MotionBlurModule extends Module {
 
