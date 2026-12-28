@@ -34,7 +34,6 @@ Before compiling, the shared sources go through a small preprocessor (`preproces
 - Vulkan renderer, HUD caching, lazy chunks, chunk loading, frame submit, custom skies, borderless fullscreen: these
   drive Angelica, lwjgl3ify or MCPatcher, which are 1.7.10 only.
 - Hit Fix v1: 1.8 already handles packets every frame. The menu lists it as already in the game.
-- Nametag Cache: its baked name pictures come out blank on 1.8.9; left out until that is fixed. Vanilla nametags work.
 
 ## Only on 1.8.9
 
@@ -64,6 +63,12 @@ CLIENTM_TOUR=animations ./gradlew runClient -Pclientm.smoke
                                        # 1.7 Animations: held items and poses, each with the module off and on
 CLIENTM_TOUR=aim ./gradlew runClient -Pclientm.smoke
                                        # Hit Fix v3: turns and clicks between ticks, counts the hits the server gets
+CLIENTM_TOUR=benchfirst ./gradlew runClient -Pclientm.smoke -Pclientm.bench
+                                       # how long the game stops when something is seen for the first time; run it twice,
+                                       # the first run notes down what the second loads ahead (CLIENTM_CLASSES=0: never)
+CLIENTM_TOUR=benchfight ./gradlew runClient -Pclientm.smoke -Pclientm.bench
+                                       # FPS in a fight; CLIENTM_FIGHT_PLAYERS=40 for a crowd, CLIENTM_NAMETAG_CACHE=0
+                                       # for nametags the usual way
 CLIENTM_TOUR=nametags ./gradlew runClient -Pclientm.smoke
                                        # nametags with a faction line, sent the way Lunar's server plugin does
 CLIENTM_TOUR=fullbright ./gradlew runClient -Pclientm.smoke

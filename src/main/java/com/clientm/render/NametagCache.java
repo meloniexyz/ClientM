@@ -259,6 +259,12 @@ public final class NametagCache implements IResourceManagerReloadListener {
         OpenGlHelper.glBlendFunc(GL11.GL_ONE, GL11.GL_ONE_MINUS_SRC_ALPHA, GL11.GL_ONE, GL11.GL_ONE_MINUS_SRC_ALPHA);
         GL11.glEnable(GL11.GL_TEXTURE_2D);
         GL11.glBindTexture(GL11.GL_TEXTURE_2D, sheet.framebufferTexture);
+        // #if MC189
+        // $$ // Vanilla sets the block textures' filter on whatever texture is bound when it draws block cracks. On the
+        // $$ // sheet, which has no smaller copies, that filter makes every name a white box.
+        // $$ GL11.glTexParameteri(GL11.GL_TEXTURE_2D, GL11.GL_TEXTURE_MIN_FILTER, GL11.GL_NEAREST);
+        // $$ GL11.glTexParameteri(GL11.GL_TEXTURE_2D, GL11.GL_TEXTURE_MAG_FILTER, GL11.GL_NEAREST);
+        // #endif
         GL11.glNormal3f(0.0F, 1.0F, 0.0F);
 
         send(behind, behindSize);

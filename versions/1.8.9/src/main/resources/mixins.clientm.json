@@ -34,6 +34,7 @@
     "MixinFontRenderer_Lists",
     "MixinMinecraft_FrameSavings",
     "MixinMinecraft_SoundListener",
+    "MixinMinecraft_Warmup",
     "MixinRenderItem_Lists",
     "MixinRenderManager_Culling",
     "MixinGuiButton_Theme",

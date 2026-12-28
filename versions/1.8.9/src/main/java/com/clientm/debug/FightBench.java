@@ -36,6 +36,9 @@ public final class FightBench {
     private static final int SECONDS = System.getenv("CLIENTM_BENCH_SECONDS") == null ? 20
         : Integer.parseInt(System.getenv("CLIENTM_BENCH_SECONDS"));
     private static final int START = 200;
+    /** CLIENTM_FIGHT_PLAYERS: how many players stand around the camera, in rings of 16 beyond the first eight. */
+    private static final int PLAYERS = System.getenv("CLIENTM_FIGHT_PLAYERS") == null ? 8
+        : Integer.parseInt(System.getenv("CLIENTM_FIGHT_PLAYERS"));
     private static final boolean SHOT = System.getenv("CLIENTM_FIGHT_SHOT") != null;
 
     private static final List<EntityOtherPlayerMP> fighters = new ArrayList<>();
@@ -187,15 +190,16 @@ public final class FightBench {
     private static void spawn(Minecraft mc) {
         Item[] kit = { Items.diamond_sword, Items.diamond_boots, Items.diamond_leggings, Items.diamond_chestplate,
             Items.diamond_helmet };
-        for (int i = 0; i < 8; i++) {
-            double angle = i * Math.PI / 4;
+        for (int i = 0; i < PLAYERS; i++) {
+            double angle = i < 8 ? i * Math.PI / 4 : i * Math.PI / 8;
+            double away = i < 8 ? 4 : 5 + (i - 8) / 16 * 2;
             EntityOtherPlayerMP p = new EntityOtherPlayerMP(
                 mc.theWorld,
                 new GameProfile(new UUID(0, i + 1), "Fighter" + i));
             p.setPositionAndRotation(
-                mc.thePlayer.posX + Math.cos(angle) * 4,
+                mc.thePlayer.posX + Math.cos(angle) * away,
                 mc.thePlayer.posY,
-                mc.thePlayer.posZ + Math.sin(angle) * 4,
+                mc.thePlayer.posZ + Math.sin(angle) * away,
                 (float) Math.toDegrees(angle) + 90f,
                 0f);
             for (int slot = 0; slot < kit.length; slot++) {
