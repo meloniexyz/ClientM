@@ -71,17 +71,34 @@ public final class ClassWarmup {
         }
         if (n > 0) ClientM.LOG.info("Loaded {} classes ahead in {} ms", n, (System.nanoTime() - start) / 1000000);
 
-        int written = wanted.size();
+        // What was loaded since the last look is noted down when the game closes, too.
+        Runtime.getRuntime()
+            .addShutdownHook(new Thread(() -> {
+                try {
+                    note(file, loaded, before, known);
+                } catch (Throwable e) {
+                    // The list from the last look stays.
+                }
+            }, "ClientM class list"));
+        written = wanted.size();
         while (true) {
             Thread.sleep(15000);
-            for (String name : names(loaded))
-                if (known.size() < MOST && !before.contains(name) && usable(name)) known.add(name);
-            if (known.size() == written) continue;
-            written = known.size();
-            file.getParentFile()
-                .mkdirs();
-            Files.write(file.toPath(), known, StandardCharsets.UTF_8);
+            note(file, loaded, before, known);
         }
+    }
+
+    private static int written;
+
+    /** Adds the classes loaded since the start to the list, and writes it if there are new ones. */
+    private static synchronized void note(File file, Map<?, ?> loaded, Set<String> before, Set<String> known)
+        throws Exception {
+        for (String name : names(loaded))
+            if (known.size() < MOST && !before.contains(name) && usable(name)) known.add(name);
+        if (known.size() == written) return;
+        file.getParentFile()
+            .mkdirs();
+        Files.write(file.toPath(), known, StandardCharsets.UTF_8);
+        written = known.size();
     }
 
     private static List<String> names(Map<?, ?> loaded) {
