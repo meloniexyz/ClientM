@@ -5,12 +5,17 @@ const fs = require('fs');
 const fsp = fs.promises;
 const path = require('path');
 const crypto = require('crypto');
+const { execFile } = require('child_process');
+const { promisify } = require('util');
 const { pipeline } = require('stream/promises');
 const { Readable } = require('stream');
 const AdmZip = require('adm-zip');
 const { syncSettings } = require('./settings-sync');
 
 const VERSION_ID = 'clientm';
+const LINUX = process.platform === 'linux';
+/** This system's name in Mojang's version files. */
+const OS_NAME = LINUX ? 'linux' : 'windows';
 
 async function hashFile(file, algo) {
   const h = crypto.createHash(algo);
@@ -56,14 +61,14 @@ async function pool(items, limit, worker) {
   await Promise.all(Array.from({ length: Math.min(limit, items.length) }, run));
 }
 
-/** Mojang-style rules, evaluated for 64-bit Windows. */
+/** Mojang-style rules, evaluated for this system (64-bit Windows or Linux). */
 function allowed(rules) {
   if (!rules) return true;
   let allow = false;
   for (const r of rules) {
     if (r.features) continue;
     const os = r.os;
-    const match = !os || ((!os.name || os.name === 'windows') && (!os.arch || os.arch === 'x64' || os.arch === 'x86_64'));
+    const match = !os || ((!os.name || os.name === OS_NAME) && (!os.arch || os.arch === 'x64' || os.arch === 'x86_64'));
     if (match) allow = r.action === 'allow';
   }
   return allow;
@@ -78,9 +83,10 @@ function mavenPath(name) {
 async function installJava(root, major, progress) {
   const dir = path.join(root, 'runtime', 'java' + major);
   const marker = path.join(dir, '.installed');
+  const program = LINUX ? 'java' : 'javaw.exe';
   const javaw = async () => {
     for (const d of await fsp.readdir(dir)) {
-      const exe = path.join(dir, d, 'bin', 'javaw.exe');
+      const exe = path.join(dir, d, 'bin', program);
       if (fs.existsSync(exe)) return exe;
     }
     return null;
@@ -90,7 +96,7 @@ async function installJava(root, major, progress) {
     if (exe) return exe;
   }
   progress('Downloading Java ' + major, 0);
-  const api = `https://api.adoptium.net/v3/assets/latest/${major}/hotspot?architecture=x64&image_type=jre&os=windows&vendor=eclipse`;
+  const api = `https://api.adoptium.net/v3/assets/latest/${major}/hotspot?architecture=x64&image_type=jre&os=${OS_NAME}&vendor=eclipse`;
   const res = await fetch(api);
   if (!res.ok) throw new Error('Could not look up Java ' + major + ' (HTTP ' + res.status + ')');
   const pkg = (await res.json())[0].binary.package;
@@ -98,11 +104,15 @@ async function installJava(root, major, progress) {
   await fsp.rm(dir, { recursive: true, force: true });
   await fetchTo(pkg.link, zip, { size: pkg.size, sha256: pkg.checksum });
   progress('Unpacking Java ' + major, 0);
-  new AdmZip(zip).extractAllTo(dir, true);
+  if (LINUX) {
+    // A .tar.gz, unpacked by the system's tar: it keeps the files' permissions and links, which Java needs.
+    await fsp.mkdir(dir, { recursive: true });
+    await promisify(execFile)('tar', ['-xzf', zip, '-C', dir]);
+  } else new AdmZip(zip).extractAllTo(dir, true);
   await fsp.rm(zip, { force: true });
   await fsp.writeFile(marker, pkg.name);
   const exe = await javaw();
-  if (!exe) throw new Error('Java was unpacked but javaw.exe was not found');
+  if (!exe) throw new Error('Java was unpacked but ' + program + ' was not found');
   return exe;
 }
 
@@ -252,7 +262,7 @@ async function installZinkRuntime(root, javaw, resourcesDir, progress) {
 }
 
 /**
- * @param root          data folder (…\AppData\Roaming\ClientM\minecraft)
+ * @param root          data folder (…\AppData\Roaming\ClientM\minecraft, ~/.config/ClientM/minecraft on Linux)
  * @param manifest      one of versions.js's manifests (manifest.json is 1.7.10)
  * @param resourcesDir  folder holding mods/<manifest.modJar>
  * @param progress      (text, fraction 0..1) => void
@@ -272,6 +282,7 @@ async function install(root, manifest, resourcesDir, progress, options = {}) {
   const otherDirs = Object.values(GAME_VERSIONS)
     .map((m) => path.join(root, m.gameDir || 'game'))
     .filter((dir) => dir !== gameDir);
+  const newFolder = !fs.existsSync(path.join(gameDir, 'config', 'clientm.json'));
   await syncSettings(gameDir, otherDirs);
 
   const clientJar = path.join(versionDir, 'client.jar');
@@ -290,7 +301,7 @@ async function install(root, manifest, resourcesDir, progress, options = {}) {
       classpath.push(dest);
       jobs.push({ url: d.artifact.url, dest, check: d.artifact });
     }
-    const key = lib.natives && lib.natives.windows && lib.natives.windows.replace('${arch}', '64');
+    const key = lib.natives && lib.natives[OS_NAME] && lib.natives[OS_NAME].replace('${arch}', '64');
     if (key && d.classifiers && d.classifiers[key]) {
       const n = d.classifiers[key];
       jobs.push({ url: n.url, dest: path.join(root, 'libraries', n.path), check: n, unpack: true });
@@ -337,13 +348,14 @@ async function install(root, manifest, resourcesDir, progress, options = {}) {
   }
 
   let java = await installJava(root, manifest.javaMajor, progress);
-  if (options.zink) java = await installZinkRuntime(root, java, resourcesDir, progress);
+  // On Linux the system's own Mesa brings Zink; the launcher only asks for it (see main.js).
+  if (options.zink && !LINUX) java = await installZinkRuntime(root, java, resourcesDir, progress);
   await installMods(gameDir, manifest, resourcesDir, progress, options.extraMods || []);
   if (hasMod(manifest, 'hodgepodge')) await fixServerCompatibility(gameDir);
   if (hasMod(manifest, 'angelica')) await enableCustomSkies(gameDir);
   progress('Ready', 1);
 
-  return { version, versionId, gameVersion: manifest.id, classpath, nativesDir, assetsDir, java, logConfig, logArgument: lf && lf.argument, gameDir };
+  return { version, versionId, gameVersion: manifest.id, classpath, nativesDir, assetsDir, java, logConfig, logArgument: lf && lf.argument, gameDir, newFolder };
 }
 
 module.exports = { install, allowed, VERSION_ID, hodgepodgeConfig };

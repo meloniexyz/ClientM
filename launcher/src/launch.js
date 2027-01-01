@@ -14,9 +14,40 @@ function flatten(args) {
 }
 
 /**
+ * The launcher's environment for the game. Started from an AppImage, it points at the AppImage's own libraries, which
+ * Java and the graphics driver must not load: those entries are left out.
+ */
+function gameEnv() {
+  const env = { ...process.env };
+  const appDir = env.APPDIR;
+  if (process.platform !== 'linux' || !appDir) return env;
+  for (const key of ['LD_LIBRARY_PATH', 'PATH', 'XDG_DATA_DIRS', 'GSETTINGS_SCHEMA_DIR']) {
+    if (env[key] === undefined) continue;
+    const kept = env[key].split(':').filter((p) => p && !p.startsWith(appDir));
+    if (kept.length) env[key] = kept.join(':');
+    else delete env[key];
+  }
+  return env;
+}
+
+/**
+ * Linux: with Feral's GameMode installed the game runs through it, so the processor stays at full speed while playing
+ * (laptops otherwise save power between frames). CLIENTM_GAMEMODE=0 turns that off.
+ */
+function withGameMode(java, args) {
+  if (process.platform === 'linux' && process.env.CLIENTM_GAMEMODE !== '0') {
+    for (const dir of (process.env.PATH || '').split(':')) {
+      const gamemoderun = path.join(dir, 'gamemoderun');
+      if (dir && fs.existsSync(gamemoderun)) return [gamemoderun, [java, ...args]];
+    }
+  }
+  return [java, args];
+}
+
+/**
  * @param inst     result of install()
  * @param account  { name, uuid, accessToken }
- * @param opts     { heapGb, jvmFlags, env }
+ * @param opts     { heapGb, startHeapMb (optional, the whole heap when missing), jvmFlags, env }
  * @returns the child process
  */
 function launch(inst, account, opts) {
@@ -44,7 +75,7 @@ function launch(inst, account, opts) {
 
   const heap = opts.heapGb + 'G';
   const args = [
-    '-Xms' + heap,
+    '-Xms' + (opts.startHeapMb ? opts.startHeapMb + 'M' : heap),
     '-Xmx' + heap,
     ...opts.jvmFlags,
     ...flatten(inst.version.arguments.jvm).map(fill),
@@ -56,11 +87,12 @@ function launch(inst, account, opts) {
   const log = fs.openSync(path.join(inst.gameDir, 'launcher-game.log'), 'w');
   // javaw.exe, like the vanilla launcher: other programs look for the game under that name. Its output still goes
   // to the log file, because the file is handed over as its standard output.
-  return spawn(inst.java, args, {
+  const [program, programArgs] = withGameMode(inst.java, args);
+  return spawn(program, programArgs, {
     cwd: inst.gameDir,
     stdio: ['ignore', log, log],
     // No windowsHide: javaw.exe has no console to hide, and the flag would keep the game's own window hidden.
-    env: { ...process.env, ...(opts.env || {}) },
+    env: { ...gameEnv(), ...(inst.newFolder ? { CLIENTM_NEW_FOLDER: '1' } : {}), ...(opts.env || {}) },
   });
 }
 

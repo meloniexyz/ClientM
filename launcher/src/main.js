@@ -11,7 +11,7 @@ const { autoUpdater } = require('electron-updater');
 
 // Developer aid: CLIENTM_USERDATA points the launcher at a separate data folder for tests.
 if (process.env.CLIENTM_USERDATA) app.setPath('userData', process.env.CLIENTM_USERDATA);
-const userData = app.getPath('userData'); // %APPDATA%\ClientM
+const userData = app.getPath('userData'); // %APPDATA%\ClientM, ~/.config/ClientM on Linux
 const root = path.join(userData, 'minecraft');
 const settingsFile = path.join(userData, 'settings.json');
 const accountFile = path.join(userData, 'account.bin'); // one account, before 0.2.7
@@ -19,7 +19,14 @@ const accountsFile = path.join(userData, 'accounts.bin');
 const facesDir = path.join(userData, 'faces');
 const resourcesDir = app.isPackaged ? process.resourcesPath : path.join(__dirname, '..', 'resources');
 
+const LINUX = process.platform === 'linux';
+
 let win;
+
+// Linux: the launcher is hidden while the game runs (see play). Opening it again shows that one, not a second one.
+if (LINUX && !app.requestSingleInstanceLock()) app.exit(0);
+app.on('second-instance', () => win && !win.isDestroyed() && win.show());
+
 let game = null;
 let loginCancelled = false;
 
@@ -30,6 +37,14 @@ let loginCancelled = false;
 const GB = 1024 * 1024 * 1024;
 function defaultHeapGb() {
   return require('os').totalmem() <= 8.5 * GB ? 2 : manifest.defaultHeapGb;
+}
+
+/**
+ * Linux with 8 GB of RAM or less: the game starts small and takes more memory only as it needs it. Otherwise it fills
+ * its whole share before cleaning up once, and a small laptop starts swapping.
+ */
+function startHeapMb() {
+  return LINUX && require('os').totalmem() <= 8.5 * GB ? 512 : undefined;
 }
 
 // AlwaysPreTouch makes Java claim all of the game's memory up front (fewer hitches later). On PCs with little RAM that
@@ -67,7 +82,9 @@ function readSettings() {
   s = {
     heapGb: defaultHeapGb(),
     azureClientId: '',
-    renderer: 'vulkan', // 1.7.10: 'vulkan' (ClientM's own) or 'opengl'
+    // 1.7.10: 'vulkan' (ClientM's own) or 'opengl'. ClientM's needs Vulkan 1.3, which the Linux drivers of older
+    // laptops lack (Intel before 2015's Skylake, for one), so on Linux it is the player's choice, not the default.
+    renderer: LINUX ? 'opengl' : 'vulkan',
     renderer189: 'opengl', // 1.8.9: 'opengl' or 'zink' (Vulkan, experimental)
     optifine: false, // 1.8.9 only
     gameVersion: DEFAULT_VERSION,
@@ -89,8 +106,8 @@ function readSettings() {
 
 // ---------------------------------------------------------------- 1.8.9: Vulkan (experimental) and OptiFine
 
-/** This build ships Mesa's Zink (resources/mesa, see scripts/fetch-mesa.js). */
-const zinkAvailable = () => fs.existsSync(path.join(resourcesDir, 'mesa', 'opengl32.dll'));
+/** Windows: this build ships Mesa's Zink (resources/mesa, see scripts/fetch-mesa.js). Linux: the system's Mesa has it. */
+const zinkAvailable = () => LINUX || fs.existsSync(path.join(resourcesDir, 'mesa', 'opengl32.dll'));
 
 // OptiFine may not be passed on, so the launcher cannot ship or download it: the player downloads it from
 // optifine.net and the launcher keeps the file here, putting it in the mods folder only while OptiFine is on.
@@ -170,10 +187,31 @@ function readAccounts() {
   return { active: null, list: [] };
 }
 
+/**
+ * Linux without a keyring (GNOME Keyring, KWallet): Electron then refuses to encrypt unless told that its built-in key
+ * is fine. The files are readable by this user only either way.
+ */
+function allowKeyringless() {
+  if (LINUX && !safeStorage.isEncryptionAvailable()) safeStorage.setUsePlainTextEncryption(true);
+}
+
+/** Writes a file with sign-ins in it: only this user may read it (Linux; Windows keeps the folder private itself). */
+function writePrivate(file, data) {
+  fs.writeFileSync(file, data, { mode: 0o600 });
+}
+
 function writeAccounts(d) {
   fs.mkdirSync(userData, { recursive: true });
   if (!d.list.find((a) => a.uuid === d.active)) d.active = d.list.length ? d.list[0].uuid : null;
-  fs.writeFileSync(accountsFile, safeStorage.encryptString(JSON.stringify(d)));
+  // Saved with a keyring that is not there this time: kept aside, not overwritten.
+  if (LINUX && fs.existsSync(accountsFile)) {
+    try {
+      safeStorage.decryptString(fs.readFileSync(accountsFile));
+    } catch (e) {
+      fs.renameSync(accountsFile, accountsFile + '.unreadable');
+    }
+  }
+  writePrivate(accountsFile, safeStorage.encryptString(JSON.stringify(d)));
 }
 
 /** Adds or updates one account. With makeActive, it also becomes the account Play uses. */
@@ -475,6 +513,7 @@ const TEST_SESSION = { name: 'Player', uuid: '00000000000000000000000000000000',
 ipcMain.handle('play', async (e, opts) => {
   if (game) throw new Error('The game is already running.');
   const s = readSettings();
+  if (LINUX && s.gameVersion === '1.8.9') needXrandr();
   let session = TEST_SESSION;
   let env = {};
   if (!(opts && opts.test)) {
@@ -515,6 +554,10 @@ ipcMain.handle('play', async (e, opts) => {
       // Mesa's driver runs OpenGL on Vulkan; CLIENTM_ZINK lets the game check that it really did (see ZinkCheck).
       env.GALLIUM_DRIVER = 'zink';
       env.CLIENTM_ZINK = '1';
+      if (LINUX) {
+        env.MESA_LOADER_DRIVER_OVERRIDE = 'zink';
+        env.__GLX_VENDOR_LIBRARY_NAME = 'mesa'; // NVIDIA's driver would answer first
+      }
     }
   }
   const inst = await install(root, m, resourcesDir, (text, fraction) => send('progress', { text, fraction }), options);
@@ -538,13 +581,21 @@ ipcMain.handle('play', async (e, opts) => {
   // The game's loading screen, title screen and ClientM menu take the launcher's theme (Theme.java).
   env.CLIENTM_THEME = THEMES.includes(s.theme) ? s.theme : 'clientm';
   send('progress', { text: 'Starting Minecraft ' + m.id, fraction: 1 });
-  game = launch(inst, session, { heapGb: s.heapGb, jvmFlags: flags, env });
-  game.on('exit', (code) => {
+  game = launch(inst, session, { heapGb: s.heapGb, startHeapMb: startHeapMb(), jvmFlags: flags, env });
+  const thisGame = game;
+  // Linux: the launcher is out of the way while the game runs. Its animations would go on behind the game and take
+  // graphics time from it, which small laptops feel.
+  if (LINUX) setTimeout(() => game === thisGame && win && !win.isDestroyed() && win.hide(), 12000);
+  game.on('exit', (code, signal) => {
+    // Linux: a game that was killed (a graphics driver crash, no memory left) has a signal and no code.
+    if (code === null) code = signal || 1;
     game = null;
+    if (LINUX && win && !win.isDestroyed()) win.show();
     if (env.CLIENTM_ACCOUNTS) fs.rmSync(env.CLIENTM_ACCOUNTS, { force: true });
     // Vulkan (experimental) could not start on this PC (the game left a note): back to OpenGL for next time.
     let zinkFailed = false;
-    if (fs.existsSync(zinkFailedNote)) {
+    // Linux: a driver without Zink can also stop the game before it gets to leave the note.
+    if (fs.existsSync(zinkFailedNote) || (LINUX && options.zink && code && !zinkRan(inst.gameDir))) {
       zinkFailed = true;
       fs.rmSync(zinkFailedNote, { force: true });
       const now = readSettings();
@@ -562,6 +613,23 @@ ipcMain.handle('play', async (e, opts) => {
   return state();
 });
 
+/** Minecraft 1.8.9's LWJGL 2 asks the xrandr program for the screen sizes, and crashes without an answer. */
+function needXrandr() {
+  const found = (process.env.PATH || '').split(':').some((dir) => dir && fs.existsSync(path.join(dir, 'xrandr')));
+  if (!found) {
+    throw new Error('Minecraft 1.8.9 needs the xrandr program. Install it (Ubuntu, Debian, Mint: x11-xserver-utils; Fedora: xrandr; Arch: xorg-xrandr) and press Play again.');
+  }
+}
+
+/** True when the game's log says that Vulkan (experimental) was running (see ZinkCheck in the 1.8.9 mod). */
+function zinkRan(gameDir) {
+  try {
+    return fs.readFileSync(path.join(gameDir, 'launcher-game.log'), 'utf8').includes('Vulkan (experimental) is running');
+  } catch (e) {
+    return false;
+  }
+}
+
 /**
  * Hands the signed-in accounts to the game for its account switcher: names, ids, Minecraft session tokens (valid for
  * about a day) and face pictures. Microsoft refresh tokens never leave the launcher. The game reads this file once
@@ -575,7 +643,7 @@ function writeGameAccounts(sessions, activeUuid) {
     token: x.accessToken,
     face: fs.existsSync(facePath(x.uuid)) ? facePath(x.uuid) : null,
   }));
-  fs.writeFileSync(file, JSON.stringify({ active: activeUuid, list }));
+  writePrivate(file, JSON.stringify({ active: activeUuid, list }));
   return file;
 }
 
@@ -661,7 +729,8 @@ function startUpdater() {
   };
   autoUpdater.logger = { info: write('info'), warn: write('warn'), error: write('error'), debug: () => {} };
   autoUpdater.autoDownload = true;
-  autoUpdater.autoInstallOnAppQuit = true;
+  // The .deb asks for the administrator password to update, so that waits for the player's click.
+  autoUpdater.autoInstallOnAppQuit = !LINUX || !!process.env.APPIMAGE;
   autoUpdater.on('update-available', (info) => send('update', { stage: 'downloading', version: info.version }));
   autoUpdater.on('update-downloaded', (info) => {
     updateReady = info.version;
@@ -683,6 +752,7 @@ ipcMain.handle('update-install', () => {
 // ---------------------------------------------------------------- window
 
 app.whenReady().then(() => {
+  allowKeyringless();
   // The themed, frameless page is the launcher. Developer aid: CLIENTM_UI=<page>.html opens another page from ui/
 // (index.html is the older plain page).
   const page = /^[\w-]+\.html$/.test(process.env.CLIENTM_UI || '') ? process.env.CLIENTM_UI : 'craft.html';
@@ -695,6 +765,7 @@ app.whenReady().then(() => {
     backgroundColor: '#000000',
     autoHideMenuBar: true,
     title: 'ClientM',
+    ...(LINUX ? { icon: path.join(__dirname, '..', 'build', 'icon.png') } : {}),
     webPreferences: { preload: path.join(__dirname, 'preload.js'), contextIsolation: true, nodeIntegration: false },
   });
   win.removeMenu();

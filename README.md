@@ -38,6 +38,17 @@ npm run dist
 
 The installer is written to `launcher/dist/ClientM-Setup-<version>.exe`.
 
+### Linux
+
+`npm run dist:linux` (on Linux) writes `launcher/dist/ClientM-<version>-linux.AppImage` and `.deb`, for 64-bit Intel and
+AMD computers. A release that Linux launchers should update to also needs `latest-linux.yml` from the same folder.
+
+- Data is in `~/.config/ClientM` (the games in `minecraft/game` and `minecraft/game-1.8.9`).
+- OpenGL is the default renderer for 1.7.10. ClientM's Vulkan renderer needs a card with Vulkan 1.3.
+- 1.8.9 needs the `xrandr` program (the `.deb` brings it).
+- With Feral's GameMode installed, the game runs through `gamemoderun` by itself (`CLIENTM_GAMEMODE=0`: never).
+- Not on Linux: MeClipse's sound and processor encoder, High GPU priority, and keeping the game on one group of cores.
+
 ## Prism Launcher pack
 
 Each release also has `ClientM-Prism-<version>.zip`, a ready-made instance for Prism Launcher (or MultiMC), which

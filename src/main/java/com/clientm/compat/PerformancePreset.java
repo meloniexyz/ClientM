@@ -113,6 +113,21 @@ public enum PerformancePreset {
         NoFogModule.set(this == POTATO || this == LOW);
         HideFoliageModule.set(this == POTATO);
 
+        boolean[] changed = applyAngelica();
+        texturesChanged |= changed[0];
+        rendererChanged |= changed[1];
+        Display.setVSyncEnabled(false);
+
+        if (texturesChanged) mc.scheduleResourcesRefresh();
+        else if (rendererChanged && mc.theWorld != null && mc.renderGlobal != null) mc.renderGlobal.loadRenderers();
+
+        last = this;
+        ClientM.LOG.info("Applied the {} preset (Angelica options: {})", label, AngelicaBridge.available());
+    }
+
+    /** The part of this preset that lives in Angelica. Returns what has to be loaded again: { textures, chunks }. */
+    private boolean[] applyAngelica() {
+        boolean texturesChanged = false, rendererChanged = false;
         if (AngelicaBridge.available()) {
             boolean a = false;
             // Chunk building
@@ -139,12 +154,17 @@ public enum PerformancePreset {
         // Angelica has its own VSync switch, on by default, which caps FPS at the monitor refresh rate. Its own
         // toggle both saves the option and applies it at once; setting the field alone only works after a restart.
         AngelicaBridge.vsyncOff();
-        Display.setVSyncEnabled(false);
+        AngelicaBridge.clouds(clouds);
+        return new boolean[] { texturesChanged, rendererChanged };
+    }
 
-        if (texturesChanged) mc.scheduleResourcesRefresh();
-        else if (rendererChanged && mc.theWorld != null && mc.renderGlobal != null) mc.renderGlobal.loadRenderers();
-
-        last = this;
-        ClientM.LOG.info("Applied the {} preset (Angelica options: {})", label, AngelicaBridge.available());
+    /**
+     * Only Angelica's options, before a world is open: for a new 1.7.10 folder that took its other settings from 1.8.9,
+     * which has no Angelica. Left alone, Angelica starts with its best looking and slowest settings.
+     */
+    public void applyAngelicaOnly() {
+        if (applyAngelica()[0]) Minecraft.getMinecraft()
+            .scheduleResourcesRefresh();
+        ClientM.LOG.info("Applied the {} preset to Angelica only", label);
     }
 }

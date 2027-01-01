@@ -10,6 +10,8 @@ import com.clientm.ClientM;
  * Mouse movement straight from Windows' raw input, through the JInput library 1.8.9 comes with: what the mouse itself
  * measured, before Windows' pointer speed and acceleration. Whenever raw input gives nothing usable, the game's own
  * movement is used.
+ *
+ * On Linux the movement comes from the X server instead, see {@link XRawMouse}.
  */
 public final class RawMouse {
 
@@ -23,12 +25,18 @@ public final class RawMouse {
     private static final int TOO_FAR = 20_000;
     private static final long RESCAN_NS = 10_000_000_000L;
 
+    private static final boolean WINDOWS = System.getProperty("os.name", "")
+        .startsWith("Windows");
+
     private volatile Mouse[] mice = new Mouse[0];
+    /** Linux: in place of the mice, and the movement last taken from it. */
+    private volatile XRawMouse xMouse;
+    private final float[] taken = new float[2];
     private volatile boolean scanning;
     private long lastScan = System.nanoTime() - RESCAN_NS;
     private long lastRead;
     private int missed;
-    private boolean unusable;
+    private volatile boolean unusable;
 
     public int x, y;
 
@@ -40,6 +48,9 @@ public final class RawMouse {
 
     public void stop() {
         mice = new Mouse[0];
+        XRawMouse x = xMouse;
+        xMouse = null;
+        if (x != null) x.close();
     }
 
     /** On its own thread: finding the devices takes a moment, and the game must not wait for it. */
@@ -49,6 +60,13 @@ public final class RawMouse {
         lastScan = System.nanoTime();
         Thread thread = new Thread(() -> {
             try {
+                if (!WINDOWS) {
+                    if (xMouse == null) {
+                        xMouse = XRawMouse.open();
+                        ClientM.LOG.info("Raw Mouse Input: reading the X server's raw movement");
+                    }
+                    return;
+                }
                 java.util.List<Mouse> found = new java.util.ArrayList<>();
                 for (Controller c : new RawInputEnvironmentPlugin().getControllers()) {
                     if (!(c instanceof Mouse)) continue;
@@ -59,6 +77,7 @@ public final class RawMouse {
                 ClientM.LOG.info("Raw Mouse Input: {} mice found", found.size());
             } catch (Throwable t) {
                 ClientM.LOG.warn("Raw Mouse Input is not available, using the normal mouse", t);
+                if (!WINDOWS) unusable = true; // trying again would not change it
             } finally {
                 scanning = false;
             }
@@ -87,6 +106,12 @@ public final class RawMouse {
             rawY += mouse.getY()
                 .getPollData();
         }
+        XRawMouse x11 = xMouse;
+        if (x11 != null) {
+            x11.take(taken);
+            rawX += taken[0];
+            rawY += taken[1];
+        }
         if (old) return false;
         if (Math.abs(rawX) > TOO_FAR || Math.abs(rawY) > TOO_FAR) {
             unusable = true;
@@ -95,7 +120,7 @@ public final class RawMouse {
         }
         if (rawX != 0 || rawY != 0) missed = 0;
         else missed += Math.abs(normalX) + Math.abs(normalY);
-        if (all.length == 0 || missed > MISSED) {
+        if (all.length == 0 && x11 == null || missed > MISSED) {
             if (now - lastScan > RESCAN_NS) scan();
             return false;
         }
