@@ -24,7 +24,8 @@ import com.clientm.render.ScreenPass;
 
 /**
  * PolyBlur's blur for Minecraft 1.8.9, from its branch support/phosphor-fps-decay at commit b06b80b (2026-12-07), which
- * makes trails last as long at any frame rate. The shaders next to the license are its own files, unchanged.
+ * makes trails last as long at any frame rate. The shaders next to the license are its own files, unchanged,
+ * except hand_only_glsl120.fsh, which is ClientM's.
  *
  * Changed for ClientM:
  * - Kotlin to Java, and its classes (FrameClock, PhosphorFeedback, MotionVelocity, MotionBlur, PhosphorBlur,
@@ -35,7 +36,8 @@ import com.clientm.render.ScreenPass;
  * least 1/240 s (the mouse reports less often than such frames are drawn, so single frames jump between no turn and a
  * big one);
  * - the front view's pitch is turned round (as in PolyBlur's branch support/189-hybrid-yaw), and a smear under half a
- * pixel is left out (as in support/frame-cost).
+ * pixel is left out (as in support/frame-cost);
+ * - a blur for the held item alone (handOnly).
  */
 public final class PolyBlur {
 
@@ -224,12 +226,54 @@ public final class PolyBlur {
         phosphor(hand, target, mode, strength);
     }
 
-    private static void phosphor(Phosphor p, Framebuffer target, int mode, float strength) {
+    private static Phosphor handTrail;
+    private static int compose;
+
+    /**
+     * Blurs the held item alone. Unlike in Hybrid, the item is kept in an image of its own, so its trail also shows
+     * where the item was, and none of the world gets into it. Needs snapshotWorld first.
+     */
+    public static void handOnly(Framebuffer target, int mode, float strength) {
+        if (WORLD.width != target.framebufferWidth || WORLD.height != target.framebufferHeight) return;
+        if (handTrail == null) {
+            Phosphor p = new Phosphor("hand_only_glsl120", "DiffuseSampler", "PrevSampler", "WorldSampler");
+            compose = GL20.glGetUniformLocation(p.program, "Compose");
+            handTrail = p;
+        }
         CURRENT.copy(target);
+        boolean continuous = nextTrail();
+        ScreenPass.begin(handTrail.program);
+        try {
+            GL20.glUniform1f(handTrail.blendFactor, continuous ? feedback(mode, strength) : 0f);
+            GL20.glUniform1f(handTrail.mode, mode);
+            GL20.glUniform1f(compose, 0f);
+            ScreenPass.draw(handTrail.program, swap, CURRENT.texture, previous.texture, WORLD.texture);
+            GL20.glUniform1f(compose, 1f);
+            ScreenPass.draw(handTrail.program, target, CURRENT.texture, swap.texture, WORLD.texture);
+        } finally {
+            ScreenPass.end(target);
+        }
+        swapTrail();
+    }
+
+    /** Fits the trail images to the picture. True when the last frame's trail can be carried on. */
+    private static boolean nextTrail() {
         boolean resized = previous.size(CURRENT.width, CURRENT.height);
         swap.size(CURRENT.width, CURRENT.height);
         boolean continuous = !resized && frame == lastFrame + 1;
         lastFrame = frame;
+        return continuous;
+    }
+
+    private static void swapTrail() {
+        ScreenPass.Image t = previous;
+        previous = swap;
+        swap = t;
+    }
+
+    private static void phosphor(Phosphor p, Framebuffer target, int mode, float strength) {
+        CURRENT.copy(target);
+        boolean continuous = nextTrail();
         int world = p == hand ? WORLD.texture : CURRENT.texture;
         ScreenPass.begin(p.program);
         try {
@@ -241,9 +285,7 @@ public final class PolyBlur {
         } finally {
             ScreenPass.end(target);
         }
-        ScreenPass.Image t = previous;
-        previous = swap;
-        swap = t;
+        swapTrail();
     }
 
     /** Starts the trail over, when another kind of blur was picked. */

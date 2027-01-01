@@ -66,6 +66,7 @@
     "MixinEntityRenderer_Fullbright",
     "MixinGuiNewChat_Chat",
     "MixinEntityRenderer_MotionBlur",
+    "MixinItemRenderer_MotionBlur",
     "MixinKeyBinding_Hotkeys",
     "MixinMinecraft_Hotkeys",
     "MixinMinecraft_Clicks",
