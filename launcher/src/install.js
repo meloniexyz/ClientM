@@ -282,7 +282,11 @@ async function install(root, manifest, resourcesDir, progress, options = {}) {
   const otherDirs = Object.values(GAME_VERSIONS)
     .map((m) => path.join(root, m.gameDir || 'game'))
     .filter((dir) => dir !== gameDir);
-  const newFolder = !fs.existsSync(path.join(gameDir, 'config', 'clientm.json'));
+  // Never played: neither a game log nor Angelica's options yet. (Not clientm.json: a first start that failed while
+  // downloading has already brought that over.)
+  const newFolder = !['launcher-game.log', path.join('config', 'angelica-options.json')].some((f) =>
+    fs.existsSync(path.join(gameDir, f)),
+  );
   await syncSettings(gameDir, otherDirs);
 
   const clientJar = path.join(versionDir, 'client.jar');
