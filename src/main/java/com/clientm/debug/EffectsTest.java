@@ -29,13 +29,18 @@ public final class EffectsTest {
 
     private final Minecraft mc = Minecraft.getMinecraft();
 
-    /** Name, blur type (-1: off), phosphor mode, strength, blur the hand, still blur, saturation, render scale. */
+    /**
+     * Name, blur type (-1: off), phosphor mode, strength, blur the hand, still blur, saturation, render scale. A name
+     * with "hand-only" blurs just the held item, and one with "hand-only" or "swing" keeps swinging it.
+     */
     private static final Object[][] STAGES = { { "0-off", -1, 2, 3, 1, 0, 100, 100 },
         { "1-hybrid", 2, 2, 3, 1, 0, 100, 100 }, { "2-hybrid-10", 2, 2, 10, 1, 0, 100, 100 },
         { "3-unity-still", 1, 2, 5, 1, 1, 100, 100 }, { "4-unity-sharp-hand", 1, 2, 8, 0, 0, 100, 100 },
         { "5-phosphor-max", 0, 0, 5, 1, 0, 100, 100 }, { "6-phosphor-linear", 0, 1, 5, 1, 0, 100, 100 },
         { "7-phosphor-decay", 0, 2, 5, 1, 0, 100, 100 }, { "8-phosphor-sharp-hand-saturation", 0, 1, 7, 0, 0, 200, 50 },
-        { "9-hunger", -1, 2, 3, 1, 0, 100, 100 }, { "10-still-linear", 0, 1, 8, 1, 0, 100, 100 } };
+        { "8b-hand-only-decay", 0, 2, 8, 1, 0, 100, 100 }, { "8c-hand-only-max", 1, 0, 8, 1, 0, 100, 50 },
+        { "8d-swing-off", -1, 2, 8, 1, 0, 100, 100 }, { "9-hunger", -1, 2, 3, 1, 0, 100, 100 },
+        { "10-still-linear", 0, 1, 8, 1, 0, 100, 100 } };
 
     private int stage = -1, frames, steady;
     private long stageStart, last;
@@ -62,6 +67,7 @@ public final class EffectsTest {
                 mc.thePlayer.rotationYaw += turn;
                 mc.thePlayer.prevRotationYaw = mc.thePlayer.rotationYaw;
             }
+            if (stage < STAGES.length && swings()) mc.thePlayer.swingItem();
             // Right after a hitch the blur starts again: wait for even frames before taking a picture
             steady = now - last < 50_000_000L ? steady + 1 : 0;
             last = now;
@@ -76,6 +82,11 @@ public final class EffectsTest {
         note("%s: %d FPS", STAGES[stage][0], (int) (frames / ((now - stageStart) / 1e9)));
         shot((String) STAGES[stage][0]);
         next(now);
+    }
+
+    private boolean swings() {
+        String name = (String) STAGES[stage][0];
+        return name.contains("hand-only") || name.contains("swing");
     }
 
     private void setUp(long now) {
@@ -98,6 +109,7 @@ public final class EffectsTest {
             set("motionblur", "strength", (Integer) s[3]);
             set("motionblur", "handStrength", (Integer) s[3]);
             set("motionblur", "blurHand", (Integer) s[4]);
+            set("motionblur", "handOnly", ((String) s[0]).contains("hand-only") ? 1 : 0);
             set("motionblur", "stillBlur", (Integer) s[5]);
             module("motionblur").setEnabled((Integer) s[1] >= 0);
             set("saturation", "saturation", (Integer) s[6]);
