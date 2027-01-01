@@ -24,10 +24,12 @@ import com.clientm.setting.ActionSetting;
 import com.clientm.setting.BoolSetting;
 import com.clientm.setting.ChoiceSetting;
 import com.clientm.setting.DetailLine;
+import com.clientm.setting.HelpBoolSetting;
 import com.clientm.setting.InfoSetting;
 import com.clientm.setting.IntSetting;
 import com.clientm.setting.KeySetting;
 import com.clientm.setting.NumberSetting;
+import com.clientm.setting.PickSetting;
 import com.clientm.setting.Setting;
 import com.clientm.setting.TextFieldSetting;
 
@@ -563,6 +565,7 @@ public class ClientScreen extends GuiScreen {
         int lw = mw;
         boolean versions = selected instanceof HitFixModule; // names stand out from the line under them
         List<Object> lyrics = selected instanceof KangetsuLyricsModule ? KangetsuLyricsModule.layout() : null;
+        String help = null; // drawn last, over the rows
         if (rows == 0) text("No options", mx + 6, bodyY + 5, TEXT_3);
         for (int i = 0; i < rows; i++) {
             int y = bodyY + i * ROW - listScroll;
@@ -585,7 +588,22 @@ public class ClientScreen extends GuiScreen {
                 continue;
             }
             Setting s = settings().get(i - extra);
-            if (s instanceof BoolSetting) {
+            if (s instanceof HelpBoolSetting) {
+                text(s.name, mx + 12, y + 5, TEXT);
+                int x = mx + 17 + f.width(s.name);
+                boolean over = in(mouseX, mouseY, x - 2, y + 1, 13, ROW - 3);
+                infoCircle(x, y + 4, over ? ACCENT : Theme.opaque(TEXT_2));
+                if (over) help = ((HelpBoolSetting) s).help;
+                toggle(right - 24, y + 4, ((BoolSetting) s).value);
+            } else if (s instanceof PickSetting) {
+                boolean picked = ((PickSetting) s).picked();
+                String button = picked ? "In use" : ((PickSetting) s).button;
+                int bw = f.width("In use") + 12;
+                if (picked) Gui.drawRect(mx, y, mx + 2, y + ROW - 1, ACCENT);
+                bold.draw(s.name, mx + 6, y + 5, TEXT);
+                round(right - 6 - bw, y + 2, bw, 12, 2, picked || hover ? ACCENT : SWITCH_OFF);
+                centred(button, right - 6 - bw, y + 2, bw, 12, TEXT);
+            } else if (s instanceof BoolSetting) {
                 (versions ? bold : f).draw(f.trim(s.name, lw - 40), mx + 6, y + 5, TEXT);
                 toggle(right - 24, y + 4, ((BoolSetting) s).value);
             } else if (s instanceof ChoiceSetting) {
@@ -652,6 +670,37 @@ public class ClientScreen extends GuiScreen {
             }
         }
         scrollbar(sx + sw - 5, bodyY, bodyH, rows * ROW, listScroll);
+        if (help != null) drawHelp(help, mouseX, mouseY);
+    }
+
+    /** An "i" in a circle, 9 pixels wide. */
+    private static void infoCircle(int x, int y, int color) {
+        Gui.drawRect(x + 3, y, x + 6, y + 1, color);
+        Gui.drawRect(x + 3, y + 8, x + 6, y + 9, color);
+        Gui.drawRect(x, y + 3, x + 1, y + 6, color);
+        Gui.drawRect(x + 8, y + 3, x + 9, y + 6, color);
+        for (int side = 0; side < 2; side++) {
+            int a = side == 0 ? 1 : 7, b = side == 0 ? 2 : 6;
+            Gui.drawRect(x + 1, y + b, x + 2, y + b + 1, color);
+            Gui.drawRect(x + 7, y + b, x + 8, y + b + 1, color);
+            Gui.drawRect(x + 2, y + a, x + 3, y + a + 1, color);
+            Gui.drawRect(x + 6, y + a, x + 7, y + a + 1, color);
+        }
+        Gui.drawRect(x + 4, y + 2, x + 5, y + 3, color);
+        Gui.drawRect(x + 4, y + 4, x + 5, y + 7, color);
+    }
+
+    /** A box with an option's explanation, next to the mouse and inside the window. */
+    private void drawHelp(String help, int mouseX, int mouseY) {
+        List<String> lines = HitFixModule.wrap(help, f::width, Math.min(200, mw - 24));
+        int w = 0;
+        for (String line : lines) w = Math.max(w, f.width(line));
+        w += 12;
+        int h = lines.size() * 11 + 9;
+        int x = Math.max(4, Math.min(mouseX + 10, width - w - 4));
+        int y = mouseY + 12 + h <= height - 4 ? mouseY + 12 : Math.max(4, mouseY - h - 6);
+        outlined(x, y, w, h, 2, ACCENT, Theme.opaque(Theme.FIELD));
+        for (int i = 0; i < lines.size(); i++) text(lines.get(i), x + 6, y + 5 + i * 11, TEXT);
     }
 
     private int textFieldW() {
@@ -973,7 +1022,7 @@ public class ClientScreen extends GuiScreen {
             slide(sliding, mouseX);
         } else if (s instanceof ActionSetting) {
             ActionSetting a = (ActionSetting) s;
-            if (mouseX >= right - 18 - f.width(a.button)) a.action.run();
+            if (a instanceof PickSetting || mouseX >= right - 18 - f.width(a.button)) a.action.run();
             hitFixRows = null;
             clampScroll();
         } else if (s instanceof KeySetting) {
