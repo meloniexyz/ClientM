@@ -24,10 +24,14 @@ async function postJson(url, body) {
   return { ok: res.ok, status: res.status, body: await res.json().catch(() => ({})) };
 }
 
+/** Microsoft's own words for what went wrong, without the client ID they can contain. */
+const reason = (r, clientId) =>
+  String(r.body.error_description || r.body.error || r.status).split(clientId).join('(client ID)');
+
 /** Step 1: ask Microsoft for a code to show the user. */
 async function startDeviceCode(clientId) {
   const r = await postForm(TENANT + '/devicecode', { client_id: clientId, scope: SCOPE });
-  if (!r.ok) throw new Error('Microsoft rejected the sign-in request: ' + (r.body.error_description || r.status));
+  if (!r.ok) throw new Error('Microsoft rejected the sign-in request: ' + reason(r, clientId));
   return r.body; // { user_code, device_code, verification_uri, interval, expires_in }
 }
 
@@ -49,7 +53,7 @@ async function waitForDeviceCode(clientId, code, isCancelled) {
       interval += 5000;
       continue;
     }
-    throw new Error('Sign-in failed: ' + (r.body.error_description || r.body.error || r.status));
+    throw new Error('Sign-in failed: ' + reason(r, clientId));
   }
   throw new Error('The sign-in code expired');
 }

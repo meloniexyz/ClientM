@@ -9,7 +9,8 @@
     "start": "electron .",
     "copy-mod": "node scripts/copy-mod.js",
     "dist": "node scripts/copy-mod.js && node scripts/fetch-mesa.js && electron-builder --win nsis",
-    "prism": "node scripts/copy-mod.js && node scripts/build-prism-pack.js"
+    "prism": "node scripts/copy-mod.js && node scripts/build-prism-pack.js",
+    "dist:linux": "node scripts/copy-mod.js && electron-builder --linux AppImage deb"
   },
   "dependencies": {
     "adm-zip": "^0.5.16",
@@ -20,6 +21,7 @@
     "electron-builder": "^26.15.3"
   },
   "build": {
+    "beforePack": "scripts/client-id.js",
     "appId": "com.clientm.launcher",
     "productName": "ClientM",
     "directories": {
@@ -30,17 +32,28 @@
       "manifest.json",
       "manifest-1.8.9.json",
       "versions/**",
-      "package.json"
+      "package.json",
+      "build/icon.png"
     ],
     "extraResources": [
       {
         "from": "resources",
-        "to": "."
+        "to": ".",
+        "filter": [
+          "**/*",
+          "!mesa"
+        ]
       }
     ],
     "win": {
       "target": "nsis",
-      "icon": "build/icon.png"
+      "icon": "build/icon.png",
+      "extraResources": [
+        {
+          "from": "resources/mesa",
+          "to": "mesa"
+        }
+      ]
     },
     "nsis": {
       "oneClick": false,
@@ -55,6 +68,43 @@
         "owner": "meloniexyz",
         "repo": "ClientM"
       }
-    ]
-  }
+    ],
+    "toolsets": {
+      "appimage": "1.0.3"
+    },
+    "linux": {
+      "target": [
+        "AppImage",
+        "deb"
+      ],
+      "category": "Game",
+      "icon": "build/icon.png",
+      "synopsis": "Minecraft 1.7.10 and 1.8.9 client",
+      "maintainer": "meloniexyz <meloniexyz@users.noreply.github.com>",
+      "artifactName": "ClientM-${version}-linux.${ext}",
+      "syncDesktopName": true
+    },
+    "deb": {
+      "depends": [
+        "libgtk-3-0",
+        "libnotify4",
+        "libnss3",
+        "libxss1",
+        "libxtst6",
+        "xdg-utils",
+        "libatspi2.0-0",
+        "libuuid1",
+        "libsecret-1-0",
+        "x11-xserver-utils",
+        "libxcursor1",
+        "libxrandr2",
+        "libxxf86vm1"
+      ],
+      "recommends": [
+        "gamemode"
+      ]
+    }
+  },
+  "homepage": "https://github.com/meloniexyz/ClientM",
+  "desktopName": "clientm-launcher.desktop"
 }

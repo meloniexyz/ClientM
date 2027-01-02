@@ -352,6 +352,12 @@ final class VulkanDevice {
             VkPhysicalDeviceProperties props = VkPhysicalDeviceProperties.calloc(stack);
             vkGetPhysicalDeviceProperties(candidate, props);
             if (VK_API_VERSION_MAJOR(props.apiVersion()) < 1 || VK_API_VERSION_MINOR(props.apiVersion()) < 3) continue;
+            // Linux lists Mesa's llvmpipe, which draws on the processor, next to or instead of the real graphics card.
+            // Where it is the only one (older laptops), OpenGL on the real card is many times faster.
+            if (props.deviceType() == VK_PHYSICAL_DEVICE_TYPE_CPU && System.getenv("CLIENTM_VK_ALLOW_CPU") == null) {
+                LOG.info("Not used for Vulkan, it draws on the processor: {}", props.deviceNameString());
+                continue;
+            }
             int family = graphicsAndPresentFamily(candidate, stack);
             if (family < 0) continue;
             if (props.deviceType() == VK_PHYSICAL_DEVICE_TYPE_DISCRETE_GPU) {

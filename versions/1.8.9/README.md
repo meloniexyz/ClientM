@@ -47,8 +47,8 @@ Before compiling, the shared sources go through a small preprocessor (`preproces
 - Hit Fix v4 and v5 (`FreshAim`, `HotkeyOrder`) are in the shared code and work on both versions.
 - Hit Fix K1 to K3 (`FramePackets`) are shared too; `MixinMinecraft_FramePackets` runs the game's scheduled tasks, which on 1.8.9 are
   the packets, and `WorldSwap` keeps a world change out of the middle of a frame.
-- Raw Mouse Input (`RawMouse`, `MixinMouseHelper_RawMouse`): mouse movement from Windows' raw input through JInput. Off
-  by default. On 1.7.10 lwjgl3ify reads the mouse this way already.
+- Raw Mouse Input (`RawMouse`, `MixinMouseHelper_RawMouse`): mouse movement from Windows' raw input through JInput, on
+  Linux from the X server (`XRawMouse`). Off by default. On 1.7.10 lwjgl3ify reads the mouse this way already.
 - Modern key handling (`MixinKeyBinding_Modern`, `MixinMinecraft_HeldKeys`): one key can trigger several actions, and
   keys still held when a screen closes keep working. 1.7.10 gets both from Hodgepodge.
 

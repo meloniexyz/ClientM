@@ -38,6 +38,17 @@ npm run dist
 
 The installer is written to `launcher/dist/ClientM-Setup-<version>.exe`.
 
+### Linux
+
+`npm run dist:linux` (on Linux) writes `launcher/dist/ClientM-<version>-linux.AppImage` and `.deb`, for 64-bit Intel and
+AMD computers. A release that Linux launchers should update to also needs `latest-linux.yml` from the same folder.
+
+- Data is in `~/.config/ClientM` (the games in `minecraft/game` and `minecraft/game-1.8.9`).
+- OpenGL is the default renderer for 1.7.10. ClientM's Vulkan renderer needs a card with Vulkan 1.3.
+- 1.8.9 needs the `xrandr` program (the `.deb` brings it).
+- With Feral's GameMode installed, the game runs through `gamemoderun` by itself (`CLIENTM_GAMEMODE=0`: never).
+- Not on Linux: MeClipse's sound and processor encoder, High GPU priority, and keeping the game on one group of cores.
+
 ## Prism Launcher pack
 
 Each release also has `ClientM-Prism-<version>.zip`, a ready-made instance for Prism Launcher (or MultiMC), which
@@ -50,8 +61,10 @@ Build it with `npm run prism` in `launcher/` (output in `launcher/dist/`).
 ## Signing in
 
 The launcher signs in with Microsoft through the device-code flow, so the password is only ever typed on Microsoft's
-own page. It needs an Azure application (client) ID that has been approved by Mojang for the Minecraft API; enter it
-under Settings in the launcher.
+own page. Builds have ClientM's Azure application (client) ID in them. It
+is not in this repository: set `CLIENTM_CLIENT_ID` or put it in `launcher/client-id.txt` before `npm run dist` or
+`npm run dist:linux`, which stop without it. Another ID can be entered under Settings in the launcher, if Mojang has
+approved it for the Minecraft API.
 
 ## Credits
 
