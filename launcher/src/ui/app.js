@@ -85,7 +85,7 @@ function render() {
     .forEach((c) => c.classList.toggle('on', c.dataset.renderer === st.renderer));
   renderVersion();
   if (!busy && !st.running && !$('status').classList.contains('err')) {
-    status(!st.clientIdSet ? 'Import accounts, or add your Azure client ID in Settings to sign in.' : !st.account ? 'Sign in or import accounts to play.' : '');
+    status(!st.account ? 'Sign in or import accounts to play.' : '');
   }
 }
 
@@ -270,7 +270,6 @@ function cancelSignIn() {
 }
 
 async function signIn() {
-  if (!st.clientIdSet) return $('settingsBtn').onclick();
   $('loginCode').textContent = '········';
   loginUrl = null;
   const id = ++signInId;

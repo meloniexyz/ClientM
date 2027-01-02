@@ -61,8 +61,10 @@ Build it with `npm run prism` in `launcher/` (output in `launcher/dist/`).
 ## Signing in
 
 The launcher signs in with Microsoft through the device-code flow, so the password is only ever typed on Microsoft's
-own page. It needs an Azure application (client) ID that has been approved by Mojang for the Minecraft API; enter it
-under Settings in the launcher.
+own page. Builds have ClientM's Azure application (client) ID in them. It
+is not in this repository: set `CLIENTM_CLIENT_ID` or put it in `launcher/client-id.txt` before `npm run dist` or
+`npm run dist:linux`, which stop without it. Another ID can be entered under Settings in the launcher, if Mojang has
+approved it for the Minecraft API.
 
 ## Credits
 

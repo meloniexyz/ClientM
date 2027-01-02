@@ -21,6 +21,7 @@
     "electron-builder": "^26.15.3"
   },
   "build": {
+    "beforePack": "scripts/client-id.js",
     "appId": "com.clientm.launcher",
     "productName": "ClientM",
     "directories": {
