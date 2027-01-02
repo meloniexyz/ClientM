@@ -780,8 +780,46 @@ ipcMain.handle('window-close', () => win && win.close());
 
 ipcMain.handle('update-state', () => (updateReady ? { stage: 'ready', version: updateReady } : null));
 
+/**
+ * The .deb: when the player closes the password window, electron-updater takes it for a failed install and asks again
+ * to repair it. This leaves out that second question. Returns a function that says whether the window was closed.
+ */
+function askPasswordOnce() {
+  let closed = false;
+  const run = Object.getPrototypeOf(autoUpdater).runCommandWithSudoIfNeeded;
+  if (!run) return () => false; // the AppImage needs no password
+  autoUpdater.runCommandWithSudoIfNeeded = (command) => {
+    if (closed) throw new Error('The password window was closed');
+    try {
+      return run.call(autoUpdater, command);
+    } catch (e) {
+      // pkexec: 126 is closed, 127 is not allowed (a wrong password)
+      closed = /code 12[67]\b/.test(e.message);
+      throw e;
+    }
+  };
+  return () => closed;
+}
+
+/** Returns what to tell the player when the update was not installed. */
 ipcMain.handle('update-install', () => {
-  if (updateReady && !game) autoUpdater.quitAndInstall(true, true);
+  if (!updateReady || game) return null;
+  if (!LINUX) {
+    autoUpdater.quitAndInstall(true, true);
+    return null;
+  }
+  const passwordClosed = askPasswordOnce();
+  let failed = false;
+  const onError = () => (failed = true);
+  autoUpdater.on('error', onError);
+  app.releaseSingleInstanceLock(); // the new version can start before this one is gone
+  autoUpdater.quitAndInstall(true, true); // on Linux it has installed when this returns
+  autoUpdater.off('error', onError);
+  if (!failed) return null;
+  app.requestSingleInstanceLock();
+  return passwordClosed()
+    ? 'Not updated, because the password was not given. You can try again any time.'
+    : 'The update could not be installed. See updater.log in ' + userData + '.';
 });
 
 // ---------------------------------------------------------------- window

@@ -393,9 +393,10 @@ function showUpdate(u) {
 }
 api.on('update', showUpdate);
 api.updateState().then(showUpdate);
-$('updateBtn').onclick = () => {
+$('updateBtn').onclick = async () => {
   if (st.running) return status('Close Minecraft first, then restart to update.', true);
-  api.installUpdate();
+  const problem = await api.installUpdate();
+  if (problem) status(problem, true);
 };
 
 // ---- look: dark (default) or light, kept in localStorage; theme.js applies it before the first paint
