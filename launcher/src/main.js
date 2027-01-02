@@ -11,7 +11,7 @@ const { autoUpdater } = require('electron-updater');
 
 // Developer aid: CLIENTM_USERDATA points the launcher at a separate data folder for tests.
 if (process.env.CLIENTM_USERDATA) app.setPath('userData', process.env.CLIENTM_USERDATA);
-const userData = app.getPath('userData'); // %APPDATA%\ClientM
+const userData = app.getPath('userData'); // %APPDATA%\ClientM, ~/.config/ClientM on Linux
 const root = path.join(userData, 'minecraft');
 const settingsFile = path.join(userData, 'settings.json');
 const accountFile = path.join(userData, 'account.bin'); // one account, before 0.2.7
@@ -19,7 +19,14 @@ const accountsFile = path.join(userData, 'accounts.bin');
 const facesDir = path.join(userData, 'faces');
 const resourcesDir = app.isPackaged ? process.resourcesPath : path.join(__dirname, '..', 'resources');
 
+const LINUX = process.platform === 'linux';
+
 let win;
+
+// Linux: the launcher is hidden while the game runs (see play). Opening it again shows that one, not a second one.
+if (LINUX && !app.requestSingleInstanceLock()) app.exit(0);
+app.on('second-instance', () => win && !win.isDestroyed() && win.show());
+
 let game = null;
 let loginCancelled = false;
 
@@ -30,6 +37,14 @@ let loginCancelled = false;
 const GB = 1024 * 1024 * 1024;
 function defaultHeapGb() {
   return require('os').totalmem() <= 8.5 * GB ? 2 : manifest.defaultHeapGb;
+}
+
+/**
+ * Linux with 8 GB of RAM or less: the game starts small and takes more memory only as it needs it. Otherwise it fills
+ * its whole share before cleaning up once, and a small laptop starts swapping.
+ */
+function startHeapMb() {
+  return LINUX && require('os').totalmem() <= 8.5 * GB ? 512 : undefined;
 }
 
 // AlwaysPreTouch makes Java claim all of the game's memory up front (fewer hitches later). On PCs with little RAM that
@@ -57,6 +72,31 @@ function angelicaSdlChosen(gameDir) {
 /** The looks the launcher offers; the mod knows the same names. */
 const THEMES = ['clientm', 'oak', 'deepslate', 'nether', 'end', 'ocean', 'cherry', 'birch', 'taiga'];
 
+// ClientM's own Azure application (client) ID, for Microsoft sign-in. Builds get it from scripts/client-id.js; it is
+// not in the repository and is never shown, logged or written to a file. Started from the source there may be none.
+let builtInId = '';
+try {
+  builtInId = require('./client-id.json').id;
+} catch (e) {
+  // the player's own ID from Settings is needed then
+}
+
+/** In saved accounts and account files: this sign-in was made with ClientM's own ID. */
+const OWN_ID = 'clientm';
+
+/** What new sign-ins use, as saved with the account: the player's ID if one is set in Settings, else OWN_ID. */
+const currentId = () => readSettings().azureClientId || OWN_ID;
+
+/** The ID to send to Microsoft for what an account was saved with. */
+function realId(saved) {
+  const id = saved === OWN_ID ? builtInId : saved;
+  if (!id) throw new Error('This copy of ClientM was built without sign-in. Add a client ID in Settings.');
+  return id;
+}
+
+/** ClientM's own ID entered by hand counts as none set, and is not kept where it can be seen. */
+const ownOnly = (id) => (builtInId && id.toLowerCase() === builtInId.toLowerCase() ? '' : id);
+
 function readSettings() {
   let s = {};
   try {
@@ -66,8 +106,10 @@ function readSettings() {
   }
   s = {
     heapGb: defaultHeapGb(),
-    azureClientId: '',
-    renderer: 'vulkan', // 1.7.10: 'vulkan' (ClientM's own) or 'opengl'
+    azureClientId: '', // the player's own, if any (see currentId)
+    // 1.7.10: 'vulkan' (ClientM's own) or 'opengl'. ClientM's needs Vulkan 1.3, which the Linux drivers of older
+    // laptops lack (Intel before 2015's Skylake, for one), so on Linux it is the player's choice, not the default.
+    renderer: LINUX ? 'opengl' : 'vulkan',
     renderer189: 'opengl', // 1.8.9: 'opengl' or 'zink' (Vulkan, experimental)
     optifine: false, // 1.8.9 only
     gameVersion: DEFAULT_VERSION,
@@ -81,6 +123,7 @@ function readSettings() {
   } catch (e) {
     // not written yet: the saved setting stands
   }
+  s.azureClientId = ownOnly(String(s.azureClientId || ''));
   if (!zinkAvailable()) s.renderer189 = 'opengl';
   // A version this launcher build cannot start (its mod jar is missing) falls back to the default.
   if (!availableVersions(resourcesDir).includes(s.gameVersion)) s.gameVersion = DEFAULT_VERSION;
@@ -89,8 +132,8 @@ function readSettings() {
 
 // ---------------------------------------------------------------- 1.8.9: Vulkan (experimental) and OptiFine
 
-/** This build ships Mesa's Zink (resources/mesa, see scripts/fetch-mesa.js). */
-const zinkAvailable = () => fs.existsSync(path.join(resourcesDir, 'mesa', 'opengl32.dll'));
+/** Windows: this build ships Mesa's Zink (resources/mesa, see scripts/fetch-mesa.js). Linux: the system's Mesa has it. */
+const zinkAvailable = () => LINUX || fs.existsSync(path.join(resourcesDir, 'mesa', 'opengl32.dll'));
 
 // OptiFine may not be passed on, so the launcher cannot ship or download it: the player downloads it from
 // optifine.net and the launcher keeps the file here, putting it in the mods folder only while OptiFine is on.
@@ -170,10 +213,31 @@ function readAccounts() {
   return { active: null, list: [] };
 }
 
+/**
+ * Linux without a keyring (GNOME Keyring, KWallet): Electron then refuses to encrypt unless told that its built-in key
+ * is fine. The files are readable by this user only either way.
+ */
+function allowKeyringless() {
+  if (LINUX && !safeStorage.isEncryptionAvailable()) safeStorage.setUsePlainTextEncryption(true);
+}
+
+/** Writes a file with sign-ins in it: only this user may read it (Linux; Windows keeps the folder private itself). */
+function writePrivate(file, data) {
+  fs.writeFileSync(file, data, { mode: 0o600 });
+}
+
 function writeAccounts(d) {
   fs.mkdirSync(userData, { recursive: true });
   if (!d.list.find((a) => a.uuid === d.active)) d.active = d.list.length ? d.list[0].uuid : null;
-  fs.writeFileSync(accountsFile, safeStorage.encryptString(JSON.stringify(d)));
+  // Saved with a keyring that is not there this time: kept aside, not overwritten.
+  if (LINUX && fs.existsSync(accountsFile)) {
+    try {
+      safeStorage.decryptString(fs.readFileSync(accountsFile));
+    } catch (e) {
+      fs.renameSync(accountsFile, accountsFile + '.unreadable');
+    }
+  }
+  writePrivate(accountsFile, safeStorage.encryptString(JSON.stringify(d)));
 }
 
 /** Adds or updates one account. With makeActive, it also becomes the account Play uses. */
@@ -259,7 +323,6 @@ function state() {
   return {
     account: active ? { name: active.name, uuid: active.uuid, face: faceData(active.uuid) } : null,
     accounts: d.list.map((a) => ({ name: a.name, uuid: a.uuid, face: faceData(a.uuid), active: a.uuid === d.active })),
-    clientIdSet: !!s.azureClientId,
     azureClientId: s.azureClientId,
     heapGb: s.heapGb,
     renderer: s.renderer,
@@ -284,7 +347,7 @@ ipcMain.handle('state', () => state());
 ipcMain.handle('settings', (e, patch) => {
   const s = readSettings();
   if (typeof patch.heapGb === 'number') s.heapGb = Math.max(2, Math.min(8, Math.round(patch.heapGb)));
-  if (typeof patch.azureClientId === 'string') s.azureClientId = patch.azureClientId.trim();
+  if (typeof patch.azureClientId === 'string') s.azureClientId = ownOnly(patch.azureClientId.trim());
   if (typeof patch.gameVersion === 'string' && availableVersions(resourcesDir).includes(patch.gameVersion)) {
     if (game) throw new Error('Close Minecraft before switching versions.');
     s.gameVersion = patch.gameVersion;
@@ -319,8 +382,8 @@ ipcMain.handle('optifine-pick', async () => {
 });
 
 ipcMain.handle('login', async () => {
-  const { azureClientId } = readSettings();
-  if (!azureClientId) throw new Error('Add the Azure client ID in Settings first.');
+  const savedId = currentId();
+  const azureClientId = realId(savedId);
   loginCancelled = false;
   const code = await auth.startDeviceCode(azureClientId);
   loginCode = code.user_code;
@@ -332,7 +395,7 @@ ipcMain.handle('login', async () => {
     closeSignInWindow(); // signed in, cancelled or failed: the Microsoft page is done either way
   }
   const session = await auth.minecraftSession(ms.access_token);
-  saveAccount({ name: session.name, uuid: session.uuid, refreshToken: ms.refresh_token }, true);
+  saveAccount({ name: session.name, uuid: session.uuid, refreshToken: ms.refresh_token, clientId: savedId }, true);
   await saveFace(session.uuid, session.skinUrl);
   return state();
 });
@@ -370,10 +433,15 @@ ipcMain.handle('export-accounts', async (e, password, uuids) => {
   const salt = crypto.randomBytes(16);
   const iv = crypto.randomBytes(12);
   const cipher = crypto.createCipheriv('aes-256-gcm', passwordKey(password, salt), iv);
-  // The sign-ins only work with the client ID they were made with, so it goes along for a PC that has none yet.
+  // The sign-ins only work with the client ID they were made with, so it goes along (the one for all is for older launchers).
   const plain = JSON.stringify({
-    azureClientId: readSettings().azureClientId,
-    list: chosen.map((a) => ({ name: a.name, uuid: a.uuid, refreshToken: a.refreshToken })),
+    azureClientId: chosen[0].clientId || currentId(),
+    list: chosen.map((a) => ({
+      name: a.name,
+      uuid: a.uuid,
+      refreshToken: a.refreshToken,
+      clientId: a.clientId || currentId(),
+    })),
   });
   const data = Buffer.concat([cipher.update(plain, 'utf8'), cipher.final()]);
   fs.writeFileSync(
@@ -416,7 +484,7 @@ ipcMain.handle('import-accounts-pick', async () => {
 ipcMain.handle('import-accounts', (e, password) => {
   const f = pendingImport;
   if (!f) throw new Error('Pick an account file first.');
-  let list, clientId;
+  let list, fileId;
   try {
     const decipher = crypto.createDecipheriv(
       'aes-256-gcm',
@@ -425,7 +493,7 @@ ipcMain.handle('import-accounts', (e, password) => {
     );
     decipher.setAuthTag(Buffer.from(f.tag, 'base64'));
     const plain = Buffer.concat([decipher.update(Buffer.from(f.data, 'base64')), decipher.final()]).toString('utf8');
-    ({ list, azureClientId: clientId } = JSON.parse(plain));
+    ({ list, azureClientId: fileId } = JSON.parse(plain));
   } catch (err) {
     throw new Error('Wrong password, or the file is damaged.');
   }
@@ -438,14 +506,17 @@ ipcMain.handle('import-accounts', (e, password) => {
       a.refreshToken.length > 0,
   );
   if (!valid.length) throw new Error('The file has no accounts in it.');
-  const s = readSettings();
-  if (!s.azureClientId && /^[0-9a-f-]{36}$/i.test(String(clientId))) {
-    s.azureClientId = clientId;
-    writeSettings(s);
-  }
+  // Each sign-in keeps the client ID it was made with; files from older launchers have one for all.
+  const madeWith = (a) => {
+    const id = [a.clientId, fileId].find((x) => x === OWN_ID || /^[0-9a-f-]{36}$/i.test(String(x)));
+    return id ? ownOnly(id) || OWN_ID : currentId();
+  };
   const hadActive = !!readAccounts().active;
   valid.forEach((a, i) =>
-    saveAccount({ name: a.name, uuid: a.uuid.toLowerCase(), refreshToken: a.refreshToken }, !hadActive && i === 0),
+    saveAccount(
+      { name: a.name, uuid: a.uuid.toLowerCase(), refreshToken: a.refreshToken, clientId: madeWith(a) },
+      !hadActive && i === 0,
+    ),
   );
   pendingImport = null;
   return { count: valid.length, state: state() };
@@ -475,6 +546,7 @@ const TEST_SESSION = { name: 'Player', uuid: '00000000000000000000000000000000',
 ipcMain.handle('play', async (e, opts) => {
   if (game) throw new Error('The game is already running.');
   const s = readSettings();
+  if (LINUX && s.gameVersion === '1.8.9') needXrandr();
   let session = TEST_SESSION;
   let env = {};
   if (!(opts && opts.test)) {
@@ -486,9 +558,11 @@ ipcMain.handle('play', async (e, opts) => {
     const sessions = await Promise.all(
       d.list.map(async (saved) => {
         try {
-          const ms = await auth.refreshMicrosoft(s.azureClientId, saved.refreshToken);
+          const id = saved.clientId || currentId();
+          const ms = await auth.refreshMicrosoft(realId(id), saved.refreshToken);
           const got = await auth.minecraftSession(ms.access_token);
-          saveAccount({ name: got.name, uuid: got.uuid, refreshToken: ms.refresh_token || saved.refreshToken }, false);
+          const refreshToken = ms.refresh_token || saved.refreshToken;
+          saveAccount({ name: got.name, uuid: got.uuid, refreshToken, clientId: id }, false);
           await saveFace(got.uuid, got.skinUrl);
           return got;
         } catch (err) {
@@ -515,6 +589,10 @@ ipcMain.handle('play', async (e, opts) => {
       // Mesa's driver runs OpenGL on Vulkan; CLIENTM_ZINK lets the game check that it really did (see ZinkCheck).
       env.GALLIUM_DRIVER = 'zink';
       env.CLIENTM_ZINK = '1';
+      if (LINUX) {
+        env.MESA_LOADER_DRIVER_OVERRIDE = 'zink';
+        env.__GLX_VENDOR_LIBRARY_NAME = 'mesa'; // NVIDIA's driver would answer first
+      }
     }
   }
   const inst = await install(root, m, resourcesDir, (text, fraction) => send('progress', { text, fraction }), options);
@@ -538,13 +616,21 @@ ipcMain.handle('play', async (e, opts) => {
   // The game's loading screen, title screen and ClientM menu take the launcher's theme (Theme.java).
   env.CLIENTM_THEME = THEMES.includes(s.theme) ? s.theme : 'clientm';
   send('progress', { text: 'Starting Minecraft ' + m.id, fraction: 1 });
-  game = launch(inst, session, { heapGb: s.heapGb, jvmFlags: flags, env });
-  game.on('exit', (code) => {
+  game = launch(inst, session, { heapGb: s.heapGb, startHeapMb: startHeapMb(), jvmFlags: flags, env });
+  const thisGame = game;
+  // Linux: the launcher is out of the way while the game runs. Its animations would go on behind the game and take
+  // graphics time from it, which small laptops feel.
+  if (LINUX) setTimeout(() => game === thisGame && win && !win.isDestroyed() && win.hide(), 12000);
+  game.on('exit', (code, signal) => {
+    // Linux: a game that was killed (a graphics driver crash, no memory left) has a signal and no code.
+    if (code === null) code = signal || 1;
     game = null;
+    if (LINUX && win && !win.isDestroyed()) win.show();
     if (env.CLIENTM_ACCOUNTS) fs.rmSync(env.CLIENTM_ACCOUNTS, { force: true });
     // Vulkan (experimental) could not start on this PC (the game left a note): back to OpenGL for next time.
     let zinkFailed = false;
-    if (fs.existsSync(zinkFailedNote)) {
+    // Linux: a driver without Zink can also stop the game before it gets to leave the note.
+    if (fs.existsSync(zinkFailedNote) || (LINUX && options.zink && code && !zinkRan(inst.gameDir))) {
       zinkFailed = true;
       fs.rmSync(zinkFailedNote, { force: true });
       const now = readSettings();
@@ -562,6 +648,23 @@ ipcMain.handle('play', async (e, opts) => {
   return state();
 });
 
+/** Minecraft 1.8.9's LWJGL 2 asks the xrandr program for the screen sizes, and crashes without an answer. */
+function needXrandr() {
+  const found = (process.env.PATH || '').split(':').some((dir) => dir && fs.existsSync(path.join(dir, 'xrandr')));
+  if (!found) {
+    throw new Error('Minecraft 1.8.9 needs the xrandr program. Install it (Ubuntu, Debian, Mint: x11-xserver-utils; Fedora: xrandr; Arch: xorg-xrandr) and press Play again.');
+  }
+}
+
+/** True when the game's log says that Vulkan (experimental) was running (see ZinkCheck in the 1.8.9 mod). */
+function zinkRan(gameDir) {
+  try {
+    return fs.readFileSync(path.join(gameDir, 'launcher-game.log'), 'utf8').includes('Vulkan (experimental) is running');
+  } catch (e) {
+    return false;
+  }
+}
+
 /**
  * Hands the signed-in accounts to the game for its account switcher: names, ids, Minecraft session tokens (valid for
  * about a day) and face pictures. Microsoft refresh tokens never leave the launcher. The game reads this file once
@@ -575,7 +678,7 @@ function writeGameAccounts(sessions, activeUuid) {
     token: x.accessToken,
     face: fs.existsSync(facePath(x.uuid)) ? facePath(x.uuid) : null,
   }));
-  fs.writeFileSync(file, JSON.stringify({ active: activeUuid, list }));
+  writePrivate(file, JSON.stringify({ active: activeUuid, list }));
   return file;
 }
 
@@ -661,7 +764,8 @@ function startUpdater() {
   };
   autoUpdater.logger = { info: write('info'), warn: write('warn'), error: write('error'), debug: () => {} };
   autoUpdater.autoDownload = true;
-  autoUpdater.autoInstallOnAppQuit = true;
+  // The .deb asks for the administrator password to update, so that waits for the player's click.
+  autoUpdater.autoInstallOnAppQuit = !LINUX || !!process.env.APPIMAGE;
   autoUpdater.on('update-available', (info) => send('update', { stage: 'downloading', version: info.version }));
   autoUpdater.on('update-downloaded', (info) => {
     updateReady = info.version;
@@ -676,13 +780,52 @@ ipcMain.handle('window-close', () => win && win.close());
 
 ipcMain.handle('update-state', () => (updateReady ? { stage: 'ready', version: updateReady } : null));
 
+/**
+ * The .deb: when the player closes the password window, electron-updater takes it for a failed install and asks again
+ * to repair it. This leaves out that second question. Returns a function that says whether the window was closed.
+ */
+function askPasswordOnce() {
+  let closed = false;
+  const run = Object.getPrototypeOf(autoUpdater).runCommandWithSudoIfNeeded;
+  if (!run) return () => false; // the AppImage needs no password
+  autoUpdater.runCommandWithSudoIfNeeded = (command) => {
+    if (closed) throw new Error('The password window was closed');
+    try {
+      return run.call(autoUpdater, command);
+    } catch (e) {
+      // pkexec: 126 is closed, 127 is not allowed (a wrong password)
+      closed = /code 12[67]\b/.test(e.message);
+      throw e;
+    }
+  };
+  return () => closed;
+}
+
+/** Returns what to tell the player when the update was not installed. */
 ipcMain.handle('update-install', () => {
-  if (updateReady && !game) autoUpdater.quitAndInstall(true, true);
+  if (!updateReady || game) return null;
+  if (!LINUX) {
+    autoUpdater.quitAndInstall(true, true);
+    return null;
+  }
+  const passwordClosed = askPasswordOnce();
+  let failed = false;
+  const onError = () => (failed = true);
+  autoUpdater.on('error', onError);
+  app.releaseSingleInstanceLock(); // the new version can start before this one is gone
+  autoUpdater.quitAndInstall(true, true); // on Linux it has installed when this returns
+  autoUpdater.off('error', onError);
+  if (!failed) return null;
+  app.requestSingleInstanceLock();
+  return passwordClosed()
+    ? 'Not updated, because the password was not given. You can try again any time.'
+    : 'The update could not be installed. See updater.log in ' + userData + '.';
 });
 
 // ---------------------------------------------------------------- window
 
 app.whenReady().then(() => {
+  allowKeyringless();
   // The themed, frameless page is the launcher. Developer aid: CLIENTM_UI=<page>.html opens another page from ui/
 // (index.html is the older plain page).
   const page = /^[\w-]+\.html$/.test(process.env.CLIENTM_UI || '') ? process.env.CLIENTM_UI : 'craft.html';
@@ -695,6 +838,7 @@ app.whenReady().then(() => {
     backgroundColor: '#000000',
     autoHideMenuBar: true,
     title: 'ClientM',
+    ...(LINUX ? { icon: path.join(__dirname, '..', 'build', 'icon.png') } : {}),
     webPreferences: { preload: path.join(__dirname, 'preload.js'), contextIsolation: true, nodeIntegration: false },
   });
   win.removeMenu();

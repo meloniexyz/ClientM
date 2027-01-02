@@ -47,7 +47,12 @@ final class DirectFile implements Closeable {
             OpenOption direct = (OpenOption) Enum
                 .valueOf((Class) Class.forName("com.sun.nio.file.ExtendedOpenOption"), "DIRECT");
             return FileChannel.open(file.toPath(), StandardOpenOption.CREATE_NEW, StandardOpenOption.WRITE, direct);
-        } catch (ReflectiveOperationException | IllegalArgumentException | UnsupportedOperationException e) {
+        } catch (java.nio.file.FileAlreadyExistsException e) {
+            throw e;
+        } catch (ReflectiveOperationException | IllegalArgumentException | UnsupportedOperationException
+            | java.nio.file.FileSystemException e) {
+            // Some Linux file systems refuse such files, after having made an empty one.
+            if (e instanceof java.nio.file.FileSystemException && file.length() == 0) file.delete();
             return FileChannel.open(file.toPath(), StandardOpenOption.CREATE_NEW, StandardOpenOption.WRITE);
         }
     }

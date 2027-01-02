@@ -64,6 +64,12 @@ public final class Sound {
     }
 
     private void run() {
+        if (org.lwjgl.system.Platform.get() != org.lwjgl.system.Platform.WINDOWS) {
+            // Listening and encoding both use Windows' own interfaces.
+            tracks = new ArrayList<>();
+            if (settings.any()) say.accept("Recording without sound: sound needs Windows for now");
+            return;
+        }
         Com.enter();
         List<SoundTrack> all = new ArrayList<>();
         List<SoundSource> sources = new ArrayList<>();

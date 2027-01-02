@@ -78,7 +78,7 @@ val notShared = listOf(
     "com/clientm/module/impl/FrameSubmitModule.java",
     "com/clientm/module/impl/CustomSkiesModule.java",
     "com/clientm/render/ChunkSafetyNet.java",
-    "com/clientm/render/GlFastFrame.java",    // Angelica on OpenGL
+    "com/clientm/render/GlFastFrame.java",    // Angelica on OpenGL; replaced by this folder's
     "com/clientm/render/GlHudPaste.java",
     "com/clientm/render/LightBudget.java",
     "com/clientm/render/GlShaderWarmup.java",

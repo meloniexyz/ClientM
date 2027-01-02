@@ -11,7 +11,7 @@ const { manifestFor } = require('../src/versions');
 const manifest = manifestFor(process.env.CLIENTM_GAME_VERSION || '1.7.10');
 
 (async () => {
-  const root = path.join(process.env.APPDATA, 'ClientM', 'minecraft');
+  const root = path.join(process.env.APPDATA || path.join(require('os').homedir(), '.config'), 'ClientM', 'minecraft');
   let last = '';
   const inst = await install(root, manifest, path.join(__dirname, '..', 'resources'), (text, f) => {
     const line = text + ' ' + Math.round(f * 100) + '%';

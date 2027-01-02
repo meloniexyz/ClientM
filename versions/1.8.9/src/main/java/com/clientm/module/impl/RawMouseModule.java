@@ -19,7 +19,7 @@ public class RawMouseModule extends Module {
 
     @Override
     public String description() {
-        return "Aim without Windows mouse acceleration";
+        return "Aim without the system's mouse acceleration";
     }
 
     @Override

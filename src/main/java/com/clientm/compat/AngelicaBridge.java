@@ -99,6 +99,38 @@ public final class AngelicaBridge {
         }
     }
 
+    /**
+     * Clouds on or off in NotFine, the part of Angelica that looks after them. It puts its own choice over Minecraft's
+     * at every start, and that choice is "on" until it is told otherwise.
+     */
+    @SuppressWarnings({ "unchecked", "rawtypes" })
+    public static void clouds(boolean on) {
+        if (!Loader.isModLoaded("angelica")) return;
+        try {
+            Class<?> settings = Class.forName("jss.notfine.core.Settings");
+            Object option = settings.getField("option")
+                .get(
+                    settings.getField("MODE_CLOUDS")
+                        .get(null));
+            Class<?> type = Class.forName("jss.notfine.core.Settings$NotFineOption");
+            Object old = type.getMethod("getStore")
+                .invoke(option);
+            Object value = Enum.valueOf(((Enum) old).getDeclaringClass(), on ? "DEFAULT" : "OFF");
+            if (value == old) return;
+            type.getMethod("setValue", Object.class)
+                .invoke(option, value);
+            type.getMethod("applyChanges")
+                .invoke(option);
+            Object storage = type.getMethod("getStorage")
+                .invoke(option);
+            Class.forName("me.jellysquid.mods.sodium.client.gui.options.storage.OptionStorage")
+                .getMethod("save")
+                .invoke(storage);
+        } catch (Throwable t) {
+            ClientM.LOG.warn("Could not switch NotFine's clouds: {}", t.toString());
+        }
+    }
+
     public static void save() {
         if (!available()) return;
         try {

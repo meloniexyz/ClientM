@@ -68,6 +68,8 @@ public class ModuleManager {
     public boolean editing;
     private boolean appliedOnJoin;
     private boolean firstRun;
+    /** Set by the launcher when this version has never been played. */
+    private boolean newFolder = System.getenv("CLIENTM_NEW_FOLDER") != null;
 
     public ModuleManager(File configFile) {
         this.configFile = configFile;
@@ -126,6 +128,7 @@ public class ModuleManager {
         register(new com.clientm.module.impl.HitMarkerModule());
         register(new com.clientm.module.impl.ZoomModule());
         register(new com.clientm.module.impl.FullbrightModule());
+        register(new com.clientm.module.impl.FireHeightModule());
         register(new com.clientm.module.impl.CrosshairModule());
         register(new com.clientm.module.impl.ChatModule());
         register(new com.clientm.module.impl.MotionBlurModule());
@@ -330,7 +333,16 @@ public class ModuleManager {
             firstRun = false;
             PerformancePreset.LOW.apply();
             save();
+            newFolder = false;
         }
+        // #if MC189
+        // #else
+        if (newFolder) {
+            newFolder = false;
+            // Settings came from 1.8.9 (see the launcher's settings-sync.js). Fast graphics there: fast here too.
+            if (!Minecraft.getMinecraft().gameSettings.fancyGraphics) PerformancePreset.LOW.applyAngelicaOnly();
+        }
+        // #endif
         if (Minecraft.getMinecraft().thePlayer == null) return;
         checkShaderPack();
         for (Module m : all) {

@@ -149,6 +149,11 @@ public class SmokeTest {
                 FullbrightTest.start();
                 return;
             }
+            if ("fireheight".equals(System.getenv("CLIENTM_TOUR"))) {
+                t = 1000; // the Fire Height test takes over, and quits
+                FireHeightTest.start();
+                return;
+            }
             if ("hitfix".equals(System.getenv("CLIENTM_TOUR"))) {
                 t = 1000; // the Hit Fix test takes over, and quits
                 HitFixTest.start();
