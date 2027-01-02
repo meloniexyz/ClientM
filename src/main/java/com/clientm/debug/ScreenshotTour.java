@@ -68,7 +68,8 @@ public final class ScreenshotTour {
             clientMenuTour();
             return;
         }
-        if ("fullbright".equals(System.getenv("CLIENTM_TOUR")) || "hitfix".equals(System.getenv("CLIENTM_TOUR"))) {
+        if ("fullbright".equals(System.getenv("CLIENTM_TOUR")) || "hitfix".equals(System.getenv("CLIENTM_TOUR"))
+            || "fireheight".equals(System.getenv("CLIENTM_TOUR"))) {
             clientMenuTour();
             return;
         }
@@ -185,7 +186,7 @@ public final class ScreenshotTour {
 
     /**
      * CLIENTM_TOUR=clientmenu: makes a flat creative world, opens the ClientM menu in it, photographs it, quits.
-     * CLIENTM_TOUR=fullbright or hitfix: hands the same kind of world to FullbrightTest or HitFixTest.
+     * CLIENTM_TOUR=fullbright, fireheight or hitfix: hands the same kind of world to that test.
      */
     private void clientMenuTour() {
         if (mc.thePlayer == null) {
@@ -207,6 +208,10 @@ public final class ScreenshotTour {
         inWorldTicks++;
         if ("fullbright".equals(System.getenv("CLIENTM_TOUR"))) {
             if (inWorldTicks == 120) FullbrightTest.start();
+            return;
+        }
+        if ("fireheight".equals(System.getenv("CLIENTM_TOUR"))) {
+            if (inWorldTicks == 120) FireHeightTest.start();
             return;
         }
         if ("hitfix".equals(System.getenv("CLIENTM_TOUR"))) {
