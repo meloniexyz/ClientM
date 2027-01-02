@@ -77,4 +77,7 @@ CLIENTM_TOUR=nametags ./gradlew runClient -Pclientm.smoke
 CLIENTM_TOUR=fullbright ./gradlew runClient -Pclientm.smoke
                                        # Fullbright: a closed room at night off, at 100% and 50%, and off again
                                        # (1.7.10: CLIENTM_TOUR=fullbright, runClient25)
+CLIENTM_TOUR=fireheight ./gradlew runClient -Pclientm.smoke
+                                       # Fire Height: the fire over the screen off, at 100%, 60%, 0% and 160%
+                                       # (1.7.10: CLIENTM_TOUR=fireheight, runClient)
 ```
